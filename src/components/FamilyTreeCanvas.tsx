@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Download, Maximize2, Minimize2 } from "lucide-react";
 import ReactFlow, {
   Background,
   ControlButton,
@@ -14,6 +14,7 @@ import ReactFlow, {
 import "reactflow/dist/style.css";
 import ring from "@/assets/couple-ring.png";
 import { cn } from "@/lib/utils";
+import { TreeExport } from "./TreeExport";
 import {
   buildLayout,
   NODE_HEIGHT,
@@ -36,6 +37,8 @@ interface FamilyTreeCanvasProps {
   };
   focusId: string | null;
   onFocusChange?: (id: string) => void;
+  // Register name, for the exported image's file name.
+  name?: string;
 }
 
 export default function FamilyTreeCanvas({
@@ -43,6 +46,7 @@ export default function FamilyTreeCanvas({
   linked,
   focusId,
   onFocusChange,
+  name = "Family",
 }: FamilyTreeCanvasProps) {
   const localIds = useMemo(() => new Set(people.map((p) => p._id)), [people]);
   // From other registers: spouses who married in, and everyone descended
@@ -175,13 +179,20 @@ export default function FamilyTreeCanvas({
   }, [flow]);
   const toggleFull = () =>
     document.fullscreenElement ? document.exitFullscreen() : wrapRef.current?.requestFullscreen();
+  // The dialog opens outside the full-screen tree, so leave full screen first.
+  const [exporting, setExporting] = useState(false);
+  const startExport = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    setExporting(true);
+  };
 
   return (
     <div
       ref={wrapRef}
       className="tree-canvas group/tree h-full w-full bg-white dark:bg-background"
       data-idle={idle}
-      data-plain={plainFor !== null && plainFor === focusId}
+      // Exports copy the cards' live styles, so the highlight is hidden while saving.
+      data-plain={exporting || (plainFor !== null && plainFor === focusId)}
       onPointerMove={wake}
       onPointerDown={wake}
       onWheel={wake}
@@ -225,6 +236,9 @@ export default function FamilyTreeCanvas({
               {full ? <Minimize2 /> : <Maximize2 />}
             </ControlButton>
           )}
+          <ControlButton onClick={startExport} title="Save as image" aria-label="Save as image">
+            <Download />
+          </ControlButton>
         </Controls>
         <Panel
           position="top-right"
@@ -265,6 +279,13 @@ export default function FamilyTreeCanvas({
           }
         />
       </ReactFlow>
+      <TreeExport
+        open={exporting}
+        onOpenChange={setExporting}
+        flow={flow}
+        viewport={() => wrapRef.current?.querySelector<HTMLElement>(".react-flow__viewport")}
+        name={name}
+      />
     </div>
   );
 }

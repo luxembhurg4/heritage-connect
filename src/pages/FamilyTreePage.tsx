@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, ListTree, Route, Share2, Table2 } from "lucide-react";
+import { ArrowLeft, ListTree, Printer, Route, Share2, Table2 } from "lucide-react";
 import { toast } from "sonner";
 import { Link, useParams } from "react-router";
 import FamilyTreeCanvas from "@/components/FamilyTreeCanvas";
@@ -119,21 +119,25 @@ export default function FamilyTreePage() {
   const hasPeople = people && people.length > 0;
 
   return (
-    <div className="relative flex h-screen flex-col bg-background">
-      <div className="grain-overlay" aria-hidden />
-      <PublicNav />
+    // Printing (the ledger's Print / PDF) lets the page run past one screen
+    // and leaves out the site's navigation and controls.
+    <div className="relative flex h-screen flex-col bg-background print:block print:h-auto">
+      <div className="grain-overlay print:hidden" aria-hidden />
+      <div className="print:hidden">
+        <PublicNav />
+      </div>
 
       {/* ── Top Ribbon ───────────────────────────────────────── */}
       <header className="shrink-0 border-b border-border/60 bg-card/70 backdrop-blur-sm">
         <div className="flex w-full items-center gap-4 px-6 py-4">
           <Link
             to="/families"
-            className="shrink-0 rounded-sm p-1 text-muted-foreground transition-colors hover:text-primary"
+            className="shrink-0 rounded-sm p-1 text-muted-foreground transition-colors hover:text-primary print:hidden"
             title="Back to the archive"
           >
             <ArrowLeft className="size-5" />
           </Link>
-          <div className="flex shrink-0 items-center rounded-sm border border-border bg-card p-0.5">
+          <div className="flex shrink-0 items-center rounded-sm border border-border bg-card p-0.5 print:hidden">
             {VIEWS.map(({ id, Icon, text, title }) => (
               <button
                 key={id}
@@ -167,7 +171,7 @@ export default function FamilyTreePage() {
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0 gap-2 sm:ml-auto"
+            className="shrink-0 gap-2 sm:ml-auto print:hidden"
             onClick={() => shareRegister(family.name, family.slug)}
           >
             <Share2 className="size-3.5" />
@@ -212,7 +216,7 @@ export default function FamilyTreePage() {
       )}
 
       {/* ── Body: tree + ledger ─────────────────────────────── */}
-      <div className="relative flex-1 overflow-auto bg-card/30">
+      <div className="relative flex-1 overflow-auto bg-card/30 print:overflow-visible">
         {!hasPeople ? (
           <div className="flex h-full items-center justify-center">
             <p className="text-sm italic text-muted-foreground">
@@ -225,6 +229,7 @@ export default function FamilyTreePage() {
             <FamilyTreeCanvas
               people={people}
               linked={linked}
+              name={family.name}
               focusId={focusId}
               onFocusChange={(id) => setFocusChoice(id as Id<"people">)}
             />
@@ -240,12 +245,19 @@ export default function FamilyTreePage() {
                   <h2 className="label-archival text-xs tracking-[0.3em] text-muted-foreground/70">
                     FULL LEDGER · {ledger.length}
                   </h2>
-                  <Input
-                    placeholder="Search ledger…"
-                    value={ledgerFilter}
-                    onChange={(e) => setLedgerFilter(e.target.value)}
-                    className="w-48 bg-background/60 font-serif text-sm"
-                  />
+                  <div className="flex items-center gap-2 print:hidden">
+                    {/* The browser's print dialog saves a PDF and picks paper size. */}
+                    <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => window.print()}>
+                      <Printer className="size-3.5" />
+                      Print / PDF
+                    </Button>
+                    <Input
+                      placeholder="Search ledger…"
+                      value={ledgerFilter}
+                      onChange={(e) => setLedgerFilter(e.target.value)}
+                      className="w-48 bg-background/60 font-serif text-sm"
+                    />
+                  </div>
                 </div>
                 <div className="frame-archive rounded-sm border border-border/60 bg-card/70 p-4">
                   <table className="w-full text-left text-sm">
