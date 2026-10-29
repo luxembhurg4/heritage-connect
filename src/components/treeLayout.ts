@@ -192,17 +192,25 @@ export function buildLayout(
     !revealed(lead);
   const hidden = (lead: Person): number =>
     (under.get(lead._id) ?? []).reduce((n, k) => n + (riderOf(k) ? 2 : 1) + hidden(k), 0);
-  const childrenOf = (lead: Person) => {
-    if (folded(lead)) return { branches: [], stacks: [] };
-    const ks = (under.get(lead._id) ?? []).sort(byAge);
-    const stacks = new Map<string, Person[]>();
-    for (const k of ks.filter(isLeaf)) stacks.set(sourceOf(k), [...(stacks.get(sourceOf(k)) ?? []), k]);
-    return { branches: ks.filter((k) => !isLeaf(k)), stacks: [...stacks] };
+  // A unit's children left to right, eldest first: each branch in its own
+  // column, and siblings next in age who are unpartnered and childless (same
+  // parents) sharing one box.
+  type Slot = { branch: Person } | { source: string; leaves: Person[] };
+  const childrenOf = (lead: Person): Slot[] => {
+    if (folded(lead)) return [];
+    const row: Slot[] = [];
+    for (const k of (under.get(lead._id) ?? []).sort(byAge)) {
+      const last = row[row.length - 1];
+      if (!isLeaf(k)) row.push({ branch: k });
+      else if (last && "leaves" in last && last.source === sourceOf(k)) last.leaves.push(k);
+      else row.push({ source: sourceOf(k), leaves: [k] });
+    }
+    return row;
   };
+  const slotWidth = (s: Slot) => ("branch" in s ? width.get(s.branch._id)! : NODE_WIDTH);
 
   // Bottom-up widths (growing each generation band to its tallest card or
-  // box as we go), then top-down placement. Children — branches side by
-  // side, then the sibling box(es) — are centred under the point their line
+  // box as we go), then top-down placement. Children are centred under the point their line
   // leaves the unit: the union of a side-by-side couple, the bottom card of
   // a couple, or a single card's middle. reach = unit's extent each side of it.
   const reach = (lead: Person): [number, number] =>
@@ -218,9 +226,10 @@ export function buildLayout(
   const measure = (lead: Person): number => {
     const g = gen.get(lead._id)!;
     grow(g, isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT);
-    const { branches, stacks } = childrenOf(lead);
-    for (const [, leaves] of stacks) grow(g + 1, leaves.length * NODE_HEIGHT);
-    const half = rowWidth([...branches.map(measure), ...stacks.map(() => NODE_WIDTH)]) / 2;
+    const row = childrenOf(lead);
+    for (const s of row) if ("branch" in s) measure(s.branch);
+    else grow(g + 1, s.leaves.length * NODE_HEIGHT);
+    const half = rowWidth(row.map(slotWidth)) / 2;
     const [l, r] = reach(lead);
     anchorAt.set(lead._id, Math.max(l, half));
     width.set(lead._id, Math.max(l, half) + Math.max(r, half));
@@ -242,7 +251,7 @@ export function buildLayout(
   const part = new Map<string, PersonNodeData["part"]>();
   const boxTops: { source: string; top: string }[] = [];
   const place = (lead: Person, left: number) => {
-    const { branches, stacks } = childrenOf(lead);
+    const row = childrenOf(lead);
     const g = gen.get(lead._id)!;
     const a = left + anchorAt.get(lead._id)!;
     const y = bandTop.get(g)!;
@@ -255,20 +264,19 @@ export function buildLayout(
       pos.set(lead._id, { x: a - NODE_WIDTH - FOUNDER_GAP / 2, y });
       pos.set(rider._id, { x: a + FOUNDER_GAP / 2, y });
     } else pos.set(lead._id, { x: a - NODE_WIDTH / 2, y });
-    const ws = [...branches.map((b) => width.get(b._id)!), ...stacks.map(() => NODE_WIDTH)];
-    let cx = a - rowWidth(ws) / 2;
-    for (const b of branches) {
-      place(b, cx);
-      cx += width.get(b._id)! + GAP;
-    }
-    for (const [source, leaves] of stacks) {
-      boxTops.push({ source, top: leaves[0]._id });
-      leaves.forEach((l, i) => {
-        pos.set(l._id, { x: cx, y: bandTop.get(g + 1)! + i * NODE_HEIGHT });
-        if (leaves.length > 1)
-          part.set(l._id, i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle");
-      });
-      cx += NODE_WIDTH + GAP;
+    let cx = a - rowWidth(row.map(slotWidth)) / 2;
+    for (const s of row) {
+      if ("branch" in s) place(s.branch, cx);
+      else {
+        const { source, leaves } = s;
+        boxTops.push({ source, top: leaves[0]._id });
+        leaves.forEach((l, i) => {
+          pos.set(l._id, { x: cx, y: bandTop.get(g + 1)! + i * NODE_HEIGHT });
+          if (leaves.length > 1)
+            part.set(l._id, i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle");
+        });
+      }
+      cx += slotWidth(s) + GAP;
     }
   };
   let cursor = 0;

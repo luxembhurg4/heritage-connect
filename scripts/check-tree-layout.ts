@@ -80,6 +80,21 @@ assert.ok(fam.at("m").x < fam.at("c1").x, "married sibling's column comes before
 const unionX = fam.nodes.find((n) => n.id.startsWith("u:a"))!.position.x;
 assert.equal(unionX, (fam.at("m").x + fam.at("c1").x + NODE_WIDTH) / 2, "founders centred over their children");
 
+// Children stay eldest to youngest: an unmarried eldest comes first, and
+// unmarried siblings either side of a married one get a box each.
+const order = layout([
+  { _id: "p", name: "P", partnerId: "q", birthYear: 1960 },
+  { _id: "q", name: "Q", partnerId: "p", birthYear: 1968 },
+  { _id: "eldest", name: "Eldest", fatherId: "p", motherId: "q", birthYear: 1996 },
+  { _id: "wed", name: "Wed", fatherId: "p", motherId: "q", partnerId: "w", birthYear: 1998 },
+  { _id: "w", name: "W", partnerId: "wed" },
+  { _id: "next", name: "Next", fatherId: "p", motherId: "q", birthYear: 2001 },
+  { _id: "last", name: "Last", fatherId: "p", motherId: "q", birthYear: 2003 },
+]);
+assert.ok(order.at("eldest").x < order.at("wed").x && order.at("wed").x < order.at("next").x, "eldest to youngest");
+assert.equal(order.node("eldest")!.data.part, undefined, "a box only joins siblings next in age");
+assert.deepEqual(["next", "last"].map((id) => order.node(id)!.data.part), ["top", "bottom"]);
+
 // Generations: one generation shown hides the rest and counts it...
 const one = layout(famPeople, { generations: 1 });
 assert.deepEqual(one.nodes.filter((n) => n.type === "person").map((n) => n.id).sort(), ["a", "b"]);
