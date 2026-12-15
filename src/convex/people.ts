@@ -1,8 +1,7 @@
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireCurator } from "./families";
 import { requireApproved } from "./users";
 
 const personFields = {
@@ -39,15 +38,50 @@ export async function withPhoto<
   };
 }
 
-/** Everyone in a register. Public — the archive is browsable by anyone. */
+/** Everyone registered in a register. Public — the archive is browsable by anyone. */
 export const listByFamily = query({
   args: { familyId: v.id("families") },
   handler: async (ctx, { familyId }) => {
-    const people = await ctx.db
-      .query("people")
+    const regs = await ctx.db
+      .query("registrations")
       .withIndex("by_family", (q) => q.eq("familyId", familyId))
       .collect();
+    // Legacy fallback: rows from before registrations existed. The migration
+    // fills these in; this keeps the archive readable until it runs.
+    if (regs.length === 0 && !(await ctx.db.query("registrations").first())) {
+      const people = await ctx.db
+        .query("people")
+        .withIndex("by_family", (q) => q.eq("familyId", familyId))
+        .collect();
+      return await Promise.all(people.map((p) => withPhoto(ctx, p)));
+    }
+    const people = (
+      await Promise.all(regs.map((r) => ctx.db.get(r.personId)))
+    ).filter((p): p is Doc<"people"> => p != null);
     return await Promise.all(people.map((p) => withPhoto(ctx, p)));
+  },
+});
+
+/** Every person on the platform, with their home register's name: the people
+ *  an entry may name as a parent or partner. */
+export const listEveryone = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const families = new Map(
+      (await ctx.db.query("families").collect()).map((f) => [f._id as string, f.name]),
+    );
+    const regs = await ctx.db.query("registrations").collect();
+    const firstReg = new Map<string, Id<"families">>();
+    for (const r of regs) {
+      if (!firstReg.has(r.personId)) firstReg.set(r.personId, r.familyId);
+    }
+    const people = await ctx.db.query("people").collect();
+    return people.map((p) => {
+      const familyId = firstReg.get(p._id) ?? p.familyId;
+      return { ...p, familyName: families.get(familyId) ?? "" };
+    });
   },
 });
 
@@ -81,7 +115,7 @@ export const create = mutation({
   },
   handler: async (ctx, args) => {
     const { familyId } = args;
-    await requireCurator(ctx, familyId);
+    await requireApproved(ctx);
     const name = args.name.trim();
     if (!name) throw new Error("Every entry needs a name.");
     validateYears(args.birthYear, args.deathYear);
@@ -99,7 +133,7 @@ export const create = mutation({
     if (motherId && motherId === partnerId) {
       throw new Error("A mother cannot also be the partner.");
     }
-    await assertRelations(ctx, familyId, null, fatherId, motherId, partnerId);
+    await assertRelations(ctx, null, fatherId, motherId, partnerId);
     const imageUrl = args.imageStorageId
       ? ((await ctx.storage.getUrl(args.imageStorageId)) ?? undefined)
       : undefined;
@@ -112,6 +146,7 @@ export const create = mutation({
       linkedPersonId,
       imageUrl,
     });
+    await ctx.db.insert("registrations", { personId: newId, familyId });
     // Partnerships are reciprocal: if a partner was named, bind them back to
     // the new entry (displacing any prior partner they were joined to).
     if (partnerId) {
@@ -138,7 +173,7 @@ export const update = mutation({
   handler: async (ctx, { personId, ...fields }) => {
     const person = await ctx.db.get(personId);
     if (!person) throw new Error("Entry not found.");
-    await requireCurator(ctx, person.familyId);
+    await requireApproved(ctx);
     const name = fields.name.trim();
     if (!name) throw new Error("Every entry needs a name.");
     validateYears(fields.birthYear, fields.deathYear);
@@ -168,7 +203,6 @@ export const update = mutation({
     }
     await assertRelations(
       ctx,
-      person.familyId,
       personId,
       fatherId,
       motherId,
@@ -227,11 +261,14 @@ export const update = mutation({
 export const repairCycles = mutation({
   args: { familyId: v.id("families") },
   handler: async (ctx, { familyId }) => {
-    await requireCurator(ctx, familyId);
-    const members = await ctx.db
-      .query("people")
+    await requireApproved(ctx);
+    const regs = await ctx.db
+      .query("registrations")
       .withIndex("by_family", (q) => q.eq("familyId", familyId))
       .collect();
+    const members = (
+      await Promise.all(regs.map((r) => ctx.db.get(r.personId)))
+    ).filter((p): p is Doc<"people"> => p != null);
     let repairs = 0;
     for (const p of members) {
       const patch: Record<string, any> = {};
@@ -277,13 +314,55 @@ export const repairCycles = mutation({
   },
 });
 
-export const remove = mutation({
-  args: { personId: v.id("people") },
-  handler: async (ctx, { personId }) => {
+/** Add an existing person to another register without copying anything. */
+export const addToRegister = mutation({
+  args: { personId: v.id("people"), familyId: v.id("families") },
+  handler: async (ctx, { personId, familyId }) => {
+    await requireApproved(ctx);
     const person = await ctx.db.get(personId);
-    if (!person) throw new Error("Entry not found.");
-    await requireCurator(ctx, person.familyId);
-    // Links can come from other registers too (children born there, spouses).
+    if (!person) throw new Error("Person not found.");
+    const family = await ctx.db.get(familyId);
+    if (!family) throw new Error("Register not found.");
+    const existing = await ctx.db
+      .query("registrations")
+      .withIndex("by_pair", (q) =>
+        q.eq("personId", personId).eq("familyId", familyId),
+      )
+      .first();
+    if (existing) return;
+    await ctx.db.insert("registrations", { personId, familyId });
+  },
+});
+
+/** Strike a person from one register. With no register left, the person and
+ *  every link to them are deleted. Omitting familyId deletes them outright
+ *  (the pre-registration behaviour). */
+export const remove = mutation({
+  args: { personId: v.id("people"), familyId: v.optional(v.id("families")) },
+  handler: async (ctx, { personId, familyId }) => {
+    await requireApproved(ctx);
+    const person = await ctx.db.get(personId);
+    if (!person) return;
+    if (familyId) {
+      const reg = await ctx.db
+        .query("registrations")
+        .withIndex("by_pair", (q) =>
+          q.eq("personId", personId).eq("familyId", familyId),
+        )
+        .first();
+      if (reg) await ctx.db.delete(reg._id);
+      const remaining = await ctx.db
+        .query("registrations")
+        .withIndex("by_person", (q) => q.eq("personId", personId))
+        .collect();
+      if (remaining.length > 0) {
+        if (person.familyId === familyId) {
+          await ctx.db.patch(personId, { familyId: remaining[0].familyId });
+        }
+        return;
+      }
+    }
+    // Last register: the person is gone — undo every link to them.
     // shortcut: reads every person — fine to a few thousand; past that, add
     // father/mother indexes and look the links up instead.
     const everyone = await ctx.db.query("people").collect();
@@ -301,6 +380,163 @@ export const remove = mutation({
   },
 });
 
+/**
+ * Idempotent cleanup: fold rows that are the same person (an old
+ * `linkedPersonId` pair, or identical name/year/parents/sex) into one row,
+ * then give every person a registration for their home register.
+ * Run from the CLI: npx convex run people:migrateRegistrations --prod
+ */
+export const migrateRegistrations = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let merged = 0;
+    for (let pass = 0; pass < 3; pass++) {
+      const people = await ctx.db.query("people").collect();
+      const byId = new Map(people.map((p) => [p._id as string, p]));
+      const root = new Map<string, string>();
+      const find = (id: string): string => {
+        const parent = root.get(id) ?? id;
+        if (parent === id) return id;
+        const top = find(parent);
+        root.set(id, top);
+        return top;
+      };
+      const union = (a: string, b: string) => {
+        const ra = find(a);
+        const rb = find(b);
+        if (ra !== rb) root.set(rb, ra);
+      };
+      for (const p of people) root.set(p._id, p._id);
+      for (const p of people) {
+        if (p.linkedPersonId && byId.has(p.linkedPersonId)) {
+          union(p._id, p.linkedPersonId);
+        }
+      }
+      const groups = new Map<string, string[]>();
+      for (const p of people) {
+        const key = [
+          p.name.trim().toLowerCase(),
+          p.birthYear ?? "",
+          p.fatherId ?? "",
+          p.motherId ?? "",
+          p.sex ?? "",
+        ].join("|");
+        groups.set(key, [...(groups.get(key) ?? []), p._id]);
+      }
+      for (const ids of groups.values()) {
+        for (let i = 1; i < ids.length; i++) union(ids[0], ids[i]);
+      }
+      const clusters = new Map<string, string[]>();
+      for (const p of people) {
+        const r = find(p._id);
+        clusters.set(r, [...(clusters.get(r) ?? []), p._id]);
+      }
+      let touched = 0;
+      for (const ids of clusters.values()) {
+        if (ids.length < 2) continue;
+        ids.sort(
+          (a, b) =>
+            (byId.get(a)?._creationTime ?? 0) -
+            (byId.get(b)?._creationTime ?? 0),
+        );
+        for (const dupId of ids.slice(1)) {
+          await mergeInto(ctx, ids[0] as Id<"people">, dupId as Id<"people">);
+          touched++;
+        }
+      }
+      merged += touched;
+      if (touched === 0) break;
+    }
+    const regs = await ctx.db.query("registrations").collect();
+    const registered = new Set(regs.map((r) => `${r.personId}|${r.familyId}`));
+    for (const p of await ctx.db.query("people").collect()) {
+      if (!(await ctx.db.get(p.familyId))) continue;
+      if (!registered.has(`${p._id}|${p.familyId}`)) {
+        await ctx.db.insert("registrations", {
+          personId: p._id,
+          familyId: p.familyId,
+        });
+      }
+    }
+    return { merged };
+  },
+});
+
+/** Move one duplicate's registrations, relations and missing details onto the
+ *  survivor, then delete the duplicate. */
+async function mergeInto(
+  ctx: any,
+  survivorId: Id<"people">,
+  dupId: Id<"people">,
+): Promise<void> {
+  const survivor = await ctx.db.get(survivorId);
+  const dup = await ctx.db.get(dupId);
+  if (!survivor || !dup) return;
+
+  const regs = await ctx.db
+    .query("registrations")
+    .withIndex("by_person", (q: any) => q.eq("personId", dupId))
+    .collect();
+  for (const reg of regs) {
+    const exists = await ctx.db
+      .query("registrations")
+      .withIndex("by_pair", (q: any) =>
+        q.eq("personId", survivorId).eq("familyId", reg.familyId),
+      )
+      .first();
+    if (exists) await ctx.db.delete(reg._id);
+    else await ctx.db.patch(reg._id, { personId: survivorId });
+  }
+
+  // Everyone who pointed at the duplicate now points at the survivor.
+  for (const p of await ctx.db.query("people").collect()) {
+    if (p._id === dupId) continue;
+    const patch: Record<string, any> = {};
+    if (p.fatherId === dupId) patch.fatherId = survivorId;
+    if (p.motherId === dupId) patch.motherId = survivorId;
+    if (p.partnerId === dupId) patch.partnerId = survivorId;
+    if (p.linkedPersonId === dupId) patch.linkedPersonId = survivorId;
+    if (Object.keys(patch).length > 0) await ctx.db.patch(p._id, patch);
+  }
+
+  // Fill what the survivor lacks from the duplicate, and undo self-bonds.
+  const fresh = await ctx.db.get(survivorId);
+  if (fresh) {
+    const patch: Record<string, any> = {};
+    for (const key of [
+      "sex",
+      "birthYear",
+      "deathYear",
+      "imageStorageId",
+      "imageUrl",
+      "partnerId",
+    ] as const) {
+      if (fresh[key] == null && dup[key] != null) patch[key] = dup[key];
+    }
+    for (const key of ["fatherId", "motherId", "partnerId", "linkedPersonId"] as const) {
+      if (fresh[key] === survivorId) patch[key] = undefined;
+    }
+    if (Object.keys(patch).length > 0) await ctx.db.patch(survivorId, patch);
+
+    // A merge can join two partnerships into one survivor: keep one bond,
+    // make it reciprocal, and clear the orphan pointing at the survivor.
+    const partnerId = patch.partnerId ?? fresh.partnerId;
+    if (partnerId && partnerId !== survivorId) {
+      for (const q of await ctx.db.query("people").collect()) {
+        if (q._id === survivorId || q._id === partnerId) continue;
+        if (q.partnerId === survivorId) {
+          await ctx.db.patch(q._id, { partnerId: undefined });
+        }
+      }
+      const partner = await ctx.db.get(partnerId);
+      if (partner && partner.partnerId !== survivorId) {
+        await ctx.db.patch(partnerId, { partnerId: survivorId });
+      }
+    }
+  }
+  await ctx.db.delete(dupId);
+}
+
 function validateYears(birthYear?: number, deathYear?: number): void {
   if (
     birthYear !== undefined &&
@@ -312,19 +548,14 @@ function validateYears(birthYear?: number, deathYear?: number): void {
 }
 
 /** Ensure relations exist and create no cycles. Parents and partners may live
- *  in another register (that is how registers join), but a new link there
- *  needs its curator too, so no one grafts people onto a register they don't
- *  keep. Links already recorded stay as they are. */
+ *  in any register: curators are trusted across the whole archive. */
 async function assertRelations(
   ctx: any,
-  familyId: any,
   selfId: string | null,
   fatherId?: string,
   motherId?: string,
   partnerId?: string,
 ): Promise<void> {
-  const self = selfId ? await ctx.db.get(selfId as any) : null;
-  const had = [self?.fatherId, self?.motherId, self?.partnerId];
   for (const relation of [fatherId, motherId, partnerId]) {
     if (!relation) continue;
     if (relation === selfId) {
@@ -332,12 +563,6 @@ async function assertRelations(
     }
     const target = await ctx.db.get(relation as any);
     if (!target) throw new Error("Related person not found.");
-    if (target.familyId !== familyId && !had.includes(relation)) {
-      const register = await ctx.db.get(target.familyId);
-      if (register?.createdBy !== (await getAuthUserId(ctx))) {
-        throw new Error(`${target.name} is in a register you don't curate.`);
-      }
-    }
   }
   if (selfId) {
     for (const relation of [fatherId, motherId]) {

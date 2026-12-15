@@ -33,7 +33,7 @@ export const list = query({
     return await Promise.all(
       families.map(async (family) => {
         const members = await ctx.db
-          .query("people")
+          .query("registrations")
           .withIndex("by_family", (q) => q.eq("familyId", family._id))
           .collect();
         const curator = family.createdBy
@@ -113,11 +113,34 @@ export const remove = mutation({
   args: { familyId: v.id("families") },
   handler: async (ctx, { familyId }) => {
     await requireCurator(ctx, familyId);
-    const members = await ctx.db
+    const regs = await ctx.db
+      .query("registrations")
+      .withIndex("by_family", (q) => q.eq("familyId", familyId))
+      .collect();
+    const gone = new Set<string>();
+    for (const reg of regs) {
+      await ctx.db.delete(reg._id);
+      const rest = await ctx.db
+        .query("registrations")
+        .withIndex("by_person", (q) => q.eq("personId", reg.personId))
+        .collect();
+      if (rest.length === 0) {
+        gone.add(reg.personId);
+      } else {
+        const person = await ctx.db.get(reg.personId);
+        if (person && person.familyId === familyId) {
+          await ctx.db.patch(person._id, { familyId: rest[0].familyId });
+        }
+      }
+    }
+    // Legacy rows without a registration (the migration fills them).
+    const legacy = await ctx.db
       .query("people")
       .withIndex("by_family", (q) => q.eq("familyId", familyId))
       .collect();
-    const gone = new Set<string>(members.map((p) => p._id));
+    for (const p of legacy) {
+      if (!regs.some((r) => r.personId === p._id)) gone.add(p._id);
+    }
     // Unlink people in other registers who point here (children recorded
     // there, spouses), so their entries don't keep a link to no one.
     // shortcut: reads every person — fine to a few thousand.
@@ -129,8 +152,8 @@ export const remove = mutation({
       }
       if (Object.keys(patch).length > 0) await ctx.db.patch(p._id, patch);
     }
-    for (const person of members) {
-      await ctx.db.delete(person._id);
+    for (const id of gone) {
+      await ctx.db.delete(id as any);
     }
     await ctx.db.delete(familyId);
   },
@@ -174,6 +197,10 @@ export const seedDemo = mutation({
         sex,
         birthYear,
         deathYear,
+      });
+      await ctx.db.insert("registrations", {
+        personId: id[alias],
+        familyId,
       });
     };
 

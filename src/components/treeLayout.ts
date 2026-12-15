@@ -29,16 +29,12 @@ export type Person = {
   motherId?: string | null;
   partnerId?: string | null;
   imageUrl?: string;
-  // Same person recorded in another register (a pointer, not a marriage).
-  linkedPersonId?: string | null;
 };
 
 export type PersonNodeData = {
   person: Person;
   focused: boolean;
   badge?: string;
-  // The register where the same person is also recorded.
-  linked?: string;
   // Sibling boxes are nodes stacked as one box: this is the row's place in
   // it (unset for a card on its own).
   part?: "top" | "middle" | "bottom";
@@ -58,8 +54,6 @@ export function buildLayout(
   generationsShown?: number,
   // People whose whole line below is revealed, whatever the generations shown.
   opened: Set<string> = new Set(),
-  // Local people recorded in another register too → that register's name.
-  linked?: Map<string, string>,
 ): { nodes: Node[]; edges: Edge[]; total: number; shown: number } {
   const byId = new Map(all.map((p) => [p._id, p]));
   const kids = new Map<string, Person[]>();
@@ -342,7 +336,6 @@ export function buildLayout(
         part: part.get(p._id),
         spouse: card && p !== lead,
         hidden: host === p && folded(lead) ? hidden(lead) : 0,
-        linked: linked?.get(p._id),
       } satisfies PersonNodeData,
     };
   });

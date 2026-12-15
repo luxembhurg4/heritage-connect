@@ -5,8 +5,8 @@ import { Id } from "./_generated/dataModel";
 import { withPhoto } from "./people";
 
 /** Case-insensitive name search across every register. Used by the entry
- *  dialog: matching names suggest themselves, and a name recorded elsewhere
- *  links the two trees. */
+ *  dialog: matching names suggest themselves, and a name already recorded in
+ *  another register can be added to this one as the same person. */
 export const lookupByName = query({
   args: { name: v.string() },
   handler: async (ctx, { name }) => {
@@ -17,19 +17,30 @@ export const lookupByName = query({
     // shortcut: scans every person; add a normalized-name index past a few
     // thousand rows.
     const people = await ctx.db.query("people").collect();
+    const regs = await ctx.db.query("registrations").collect();
+    const places = new Map<Id<"people">, Id<"families">[]>();
+    for (const r of regs) {
+      places.set(r.personId, [...(places.get(r.personId) ?? []), r.familyId]);
+    }
     const families = new Map<Id<"families">, string>();
     const matches = [];
     for (const p of people) {
       if (!p.name.toLowerCase().includes(q)) continue;
-      if (!families.has(p.familyId)) {
-        const family = await ctx.db.get(p.familyId);
-        families.set(p.familyId, family?.name ?? "");
+      const registeredIn = [];
+      for (const id of places.get(p._id) ?? [p.familyId]) {
+        if (!families.has(id)) {
+          const family = await ctx.db.get(id);
+          families.set(id, family?.name ?? "");
+        }
+        registeredIn.push({ _id: id, name: families.get(id)! });
       }
+      const homeId = registeredIn[0]?._id ?? p.familyId;
       matches.push({
         _id: p._id,
         name: p.name,
-        familyId: p.familyId,
-        familyName: families.get(p.familyId)!,
+        familyId: homeId,
+        familyName: families.get(homeId) ?? "",
+        registeredIn,
         sex: p.sex,
         birthYear: p.birthYear,
         deathYear: p.deathYear,
@@ -167,23 +178,41 @@ export const linked = query({
     // shortcut: reads every person — fine to a few thousand; past that, walk
     // father/mother indexes register by register instead.
     const everyone = await ctx.db.query("people").collect();
-    const registerOf = new Map(
-      everyone.map((p) => [p._id as string, p.familyId]),
-    );
+    const regs = await ctx.db.query("registrations").collect();
+    const memberships = new Map<string, Set<Id<"families">>>();
+    for (const r of regs) {
+      const set = memberships.get(r.personId) ?? new Set<Id<"families">>();
+      set.add(r.familyId);
+      memberships.set(r.personId, set);
+    }
+    const home = new Map(everyone.map((p) => [p._id as string, p.familyId]));
+    // Every register a person stands in (their home register before the
+    // migration has run).
+    const places = (id: string): Id<"families">[] => {
+      const set = memberships.get(id);
+      if (set && set.size > 0) return [...set];
+      const h = home.get(id);
+      return h ? [h] : [];
+    };
     const joined = new Map<Id<"families">, Set<Id<"families">>>();
     const join = (a: Id<"families">, b: Id<"families">) =>
       joined.set(a, (joined.get(a) ?? new Set()).add(b));
     for (const p of everyone) {
+      const mine = places(p._id);
       for (const id of [
         p.fatherId,
         p.motherId,
         p.partnerId,
         p.linkedPersonId,
       ]) {
-        const other = id && registerOf.get(id);
-        if (!other || other === p.familyId) continue;
-        join(p.familyId, other);
-        join(other, p.familyId);
+        if (!id) continue;
+        for (const a of mine) {
+          for (const b of places(id)) {
+            if (a === b) continue;
+            join(a, b);
+            join(b, a);
+          }
+        }
       }
     }
     const reach = new Set([familyId]);
@@ -194,11 +223,19 @@ export const linked = query({
       const f = await ctx.db.get(id);
       if (f) families.push({ _id: f._id, name: f.name, slug: f.slug });
     }
-    const people = await Promise.all(
-      everyone
-        .filter((p) => reach.has(p.familyId))
-        .map((p) => withPhoto(ctx, p)),
-    );
+    const people = [];
+    for (const p of everyone) {
+      const here = places(p._id).filter((id) => reach.has(id));
+      if (here.length === 0) continue;
+      // Show local members under this register; foreign branches under the
+      // first register that holds them.
+      people.push(
+        await withPhoto(ctx, {
+          ...p,
+          familyId: here.includes(familyId) ? familyId : here[0],
+        }),
+      );
+    }
     return { families, people };
   },
 });

@@ -82,21 +82,9 @@ export default function FamilyTreeCanvas({
   // a card reveals everything below that person; the stepper resets that.
   const [generations, setGenerations] = useState<number>();
   const [opened, setOpened] = useState(() => new Set<string>());
-  // The same person recorded in another register: name that register on the card.
-  const linkedNames = useMemo(() => {
-    const names = new Map<string, string>();
-    if (!linked) return names;
-    const byId = new Map(linked.people.map((p) => [p._id, p]));
-    const register = new Map(linked.families.map((f) => [f._id, f.name]));
-    for (const p of people) {
-      const target = p.linkedPersonId && byId.get(p.linkedPersonId);
-      if (target) names.set(p._id, register.get(target.familyId) ?? "");
-    }
-    return names;
-  }, [people, linked]);
   const { nodes, edges, total, shown } = useMemo(
-    () => buildLayout(all, focusId, badges, generations, opened, linkedNames),
-    [all, focusId, badges, generations, opened, linkedNames],
+    () => buildLayout(all, focusId, badges, generations, opened),
+    [all, focusId, badges, generations, opened],
   );
   // Fit the tree once React Flow has measured newly shown cards.
   // shortcut: fixed 50 ms wait for measuring — upgrade to useNodesInitialized
@@ -337,7 +325,7 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, badge, part, spouse, hidden, linked } = data;
+  const { person, focused, badge, part, spouse, hidden } = data;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -412,21 +400,13 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         >
           {person.name}
         </div>
-        {(years || badge || linked) && (
+        {(years || badge) && (
           <div className="truncate text-[11px] italic leading-tight text-muted-foreground">
             {years}
             {badge && (
               <span className="not-italic text-[9px] tracking-widest text-primary">
                 {years && " · "}
                 {badge}
-              </span>
-            )}
-            {linked && (
-              <span
-                className="not-italic text-[9px] tracking-widest text-accent-foreground"
-                title={`The same person is recorded in ${linked}`}
-              >
-                {(years || badge) && " · "}↗ {linked}
               </span>
             )}
           </div>

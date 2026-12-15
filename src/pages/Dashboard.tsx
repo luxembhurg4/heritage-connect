@@ -80,9 +80,16 @@ type NameMatch = {
   motherId?: Id<"people">;
   partnerId?: Id<"people">;
   familyName?: string;
+  registeredIn?: { _id: Id<"families">; name: string }[];
   imageStorageId?: Id<"_storage">;
   imageUrl?: string;
 };
+
+/** Is this lookup match a member of the given register? */
+const inRegister = (m: NameMatch, familyId: Id<"families">) =>
+  (m.registeredIn ?? [{ _id: m.familyId, name: m.familyName ?? "" }]).some(
+    (r) => r._id === familyId,
+  );
 
 interface PersonFormState {
   name: string;
@@ -108,7 +115,7 @@ export default function Dashboard() {
   const { user, isLoading, signOut } = useAuth();
   const navigate = useNavigate();
 
-  const families = useQuery(api.families.listMine);
+  const families = useQuery(api.families.list);
   const access = useQuery(api.users.access);
   const [selectedId, setSelectedId] = useState<Id<"families"> | null>(null);
 
@@ -171,7 +178,8 @@ export default function Dashboard() {
             Welcome{user?.name ? `, ${user.name}` : ""}
           </h1>
           <p className="mt-2 text-sm italic text-muted-foreground">
-            Your registers are private to compose and public to read.
+            Every register on the shelf. Curators are family, so any of them may
+            compose across the archive; the reading is public.
           </p>
         </div>
 
@@ -210,6 +218,7 @@ export default function Dashboard() {
                         key={family._id}
                         family={family}
                         active={family._id === selectedId}
+                        canEdit={family.createdBy === user?._id}
                         onSelect={() => setSelectedId(family._id)}
                       />
                     ))
@@ -417,10 +426,12 @@ function NewRegisterForm({
 function RegisterRow({
   family,
   active,
+  canEdit,
   onSelect,
 }: {
   family: FamilyDoc;
   active: boolean;
+  canEdit: boolean;
   onSelect: () => void;
 }) {
   const removeFamily = useMutation(api.families.remove);
@@ -452,7 +463,7 @@ function RegisterRow({
             e.stopPropagation();
             setConfirming(true);
           }}
-          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+          className={`rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive ${canEdit ? "" : "invisible"}`}
         >
           <Trash2 className="size-4" />
         </button>
@@ -504,11 +515,13 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
   const [editing, setEditing] = useState<Person | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Person | null>(null);
 
-  // Parents and partners may be recorded in the curator's other registers.
-  const owned = useQuery(api.people.listMine);
+  // Every person on the platform: parents and partners may come from any
+  // register, and names in the ledger resolve across the archive.
+  const everyone = useQuery(api.people.listEveryone);
   const byId = useMemo(
-    () => new Map([...(owned ?? []), ...(people ?? [])].map((p) => [p._id, p])),
-    [owned, people],
+    () =>
+      new Map([...(everyone ?? []), ...(people ?? [])].map((p) => [p._id, p])),
+    [everyone, people],
   );
 
   const nameOf = (id?: Id<"people">) => byId.get(id!)?.name ?? "—";
@@ -670,7 +683,12 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
         onOpenChange={setDialogOpen}
         familyId={family._id}
         members={people ?? []}
+        allPeople={everyone ?? []}
         editing={editing}
+        onOpenEntry={(id) => {
+          const p = people?.find((x) => x._id === id);
+          if (p) setEditing(p);
+        }}
       />
 
       <AlertDialog
@@ -680,11 +698,12 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Strike {pendingDelete?.name} from the record?
+              Strike {pendingDelete?.name} from this register?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Links to this person — parents, children, partners — will be
-              gently undone. This cannot be undone.
+              They leave this register. If no other register still holds them,
+              their entry and every link to them are deleted. This cannot be
+              undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -693,8 +712,11 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
               onClick={async () => {
                 if (!pendingDelete) return;
                 try {
-                  await removePerson({ personId: pendingDelete._id });
-                  toast.success("Entry struck from the record.");
+                  await removePerson({
+                    personId: pendingDelete._id,
+                    familyId: family._id,
+                  });
+                  toast.success("Entry struck from this register.");
                 } catch (err) {
                   toast.error(
                     err instanceof Error ? err.message : "Could not delete.",
@@ -743,35 +765,34 @@ function PersonDialog({
   onOpenChange,
   familyId,
   members,
+  allPeople,
   editing,
+  onOpenEntry,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   familyId: Id<"families">;
   members: Person[];
+  allPeople: (Person & { familyName?: string })[];
   editing: Person | null;
+  onOpenEntry: (id: Id<"people">) => void;
 }) {
   const create = useMutation(api.people.create);
   const update = useMutation(api.people.update);
+  const add = useMutation(api.people.addToRegister);
   const generateUploadUrl = useMutation(api.people.generateUploadUrl);
-  // People in the curator's other registers may be named as a parent or
-  // partner here: that is how registers join into one family.
-  const owned = useQuery(api.people.listMine);
-  const otherMembers = useMemo(
-    () => owned?.filter((m) => m.familyId !== familyId) ?? [],
-    [owned, familyId],
+  const localIds = useMemo(() => new Set(members.map((m) => m._id)), [members]);
+  // Anyone may be named as a parent or partner, whatever register holds them.
+  const otherPeople = useMemo(
+    () => allPeople.filter((p) => !localIds.has(p._id)),
+    [allPeople, localIds],
   );
-  const everyone = [...members, ...otherMembers];
   const [form, setForm] = useState<PersonFormState>(EMPTY_FORM);
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The same-person link the curator accepted, and the match already answered.
-  const [linked, setLinked] = useState<{
-    id: Id<"people">;
-    name: string;
-    familyName?: string;
-  } | null>(null);
+  // Matches already answered, so the prompt does not nag on every keystroke.
   const [asked, setAsked] = useState<string | null>(null);
+  const [askedLocal, setAskedLocal] = useState<string | null>(null);
   const [nameOpen, setNameOpen] = useState(false);
   const [imageStorageId, setImageStorageId] = useState<Id<"_storage"> | null>(
     null,
@@ -786,8 +807,8 @@ function PersonDialog({
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Case-insensitive match for the name currently typed: this register's own
-  // members first, then every other register — so a person already recorded on
-  // another tree is caught before saving and can be linked instead.
+  // members first, then every other register — so a person already recorded
+  // here is amended, and one recorded elsewhere can be added to this register.
   // Debounced so the global scan does not run on every keystroke.
   const [lookupName, setLookupName] = useState("");
   useEffect(() => {
@@ -804,21 +825,26 @@ function PersonDialog({
       ) ?? null
     );
   }, [needle, members, editing]);
-  // Same name recorded in another register — saving links the two trees.
+  // Same name recorded only in other registers — adding is a membership, not
+  // a copy: the person and their marriages stay exactly as they are.
   const otherMatch = useMemo<NameMatch | null>(() => {
     if (!needle) return null;
     return (
       (lookup ?? []).find(
         (m) =>
-          m.familyId !== familyId &&
           m._id !== editing?._id &&
+          !inRegister(m, familyId) &&
           m.name.toLowerCase() === needle,
       ) ?? null
     );
-  }, [needle, lookup, familyId, editing]);
-  // Asked once per match, as soon as the typed name matches a person elsewhere.
+  }, [needle, lookup, editing, familyId]);
+  // Asked once per match, as soon as the typed name matches a person.
   const promptMatch =
     !editing && otherMatch && otherMatch._id !== asked ? otherMatch : null;
+  const promptLocal =
+    !editing && existingMatch && existingMatch._id !== askedLocal
+      ? existingMatch
+      : null;
   // Names on file that contain what is typed: the field doubles as a search bar.
   const suggestions = useMemo<NameMatch[]>(() => {
     const q = form.name.trim().toLowerCase();
@@ -827,7 +853,7 @@ function PersonDialog({
       .filter((m) => m._id !== editing?._id && m.name.toLowerCase().includes(q))
       .sort(
         (a, b) =>
-          Number(a.familyId !== familyId) - Number(b.familyId !== familyId) ||
+          Number(!inRegister(a, familyId)) - Number(!inRegister(b, familyId)) ||
           a.name.localeCompare(b.name),
       )
       .slice(0, 6);
@@ -854,8 +880,8 @@ function PersonDialog({
     setPreviewUrl(editing?.imageUrl ?? null);
     setShowDied(editing?.deathYear != null);
     setCropSrc(null);
-    setLinked(null);
     setAsked(null);
+    setAskedLocal(null);
     setNameOpen(false);
   }
   if (!open && prefillKey !== null) {
@@ -869,8 +895,8 @@ function PersonDialog({
   const isSet = (v: string) => !!v && v !== NONE;
   const byYear = (a?: number, b?: number) => (a ?? 9999) - (b ?? 9999);
 
-  // This register first, then the curator's other registers, oldest first.
-  // An already-recorded choice stays listed even if it no longer fits.
+  // This register first, then everyone else, oldest first. An
+  // already-recorded choice stays listed even if it no longer fits.
   const picks = (
     fit: (p: Person) => boolean,
     current: string,
@@ -880,7 +906,7 @@ function PersonDialog({
         .filter(fit)
         .sort((a, b) => byYear(a.birthYear, b.birthYear))
         .map((m) => ({ value: m._id, label: named(m) })),
-      ...otherMembers
+      ...otherPeople
         .filter(fit)
         .sort((a, b) => byYear(a.birthYear, b.birthYear))
         .map((m) => ({
@@ -890,7 +916,7 @@ function PersonDialog({
         })),
     ];
     if (isSet(current) && !list.some((o) => o.value === current)) {
-      const p = everyone.find((m) => m._id === current);
+      const p = allPeople.find((m) => m._id === current);
       list.unshift({
         value: current,
         label: p ? named(p) : "Recorded elsewhere",
@@ -907,7 +933,7 @@ function PersonDialog({
     picks((m) => notSelf(m) && m.sex !== not && older(m), current);
   // Picking one parent fills in the other with their recorded partner, if empty.
   const partnerIn = (id: string) =>
-    everyone.find((m) => m._id === id)?.partnerId;
+    allPeople.find((m) => m._id === id)?.partnerId;
   const pickParent = (
     role: "fatherId" | "motherId",
     other: "fatherId" | "motherId",
@@ -918,7 +944,7 @@ function PersonDialog({
       [role]: id,
       ...(spouse &&
       !isSet(form[other]) &&
-      everyone.some((m) => m._id === spouse)
+      allPeople.some((m) => m._id === spouse)
         ? { [other]: spouse }
         : {}),
     });
@@ -928,7 +954,7 @@ function PersonDialog({
   // 10 years of this person, not already partnered to someone else (picking
   // them would unlink their spouse).
   const partnered = new Set(
-    everyone
+    allPeople
       .filter((m) => m.partnerId && m._id !== editing?._id)
       .flatMap((m) => [m._id as string, m.partnerId as string]),
   );
@@ -1000,38 +1026,34 @@ function PersonDialog({
     setForm((prev) => ({ ...prev, ...patch }));
 
   const pickSuggestion = (m: NameMatch) => {
-    set({ name: m.name });
     setNameOpen(false);
+    // A member of this register is amended, never duplicated.
+    if (inRegister(m, familyId)) {
+      onOpenEntry(m._id);
+      return;
+    }
+    set({ name: m.name });
   };
 
-  // “Yes, the same person”: copy what the record carries and link the two.
-  const addAsSame = (m: NameMatch) => {
+  // "Yes, the same person": add this registered person to this register
+  // (membership only — one row, so the marriage exists once).
+  const addToRegister = async (m: NameMatch) => {
     setAsked(m._id);
-    setLinked({ id: m._id, name: m.name, familyName: m.familyName });
-    // Parents are copied when this curator curates their register (the create
-    // rule); otherwise the entry would be rejected. The partner is left alone
-    // so no marriage is moved between trees.
-    const copyable = (id?: Id<"people">) =>
-      id && everyone.some((x) => x._id === id) ? id : NONE;
-    set({
-      name: m.name,
-      sex: m.sex ?? NONE,
-      birthYear: m.birthYear?.toString() ?? "",
-      deathYear: m.deathYear?.toString() ?? "",
-      fatherId: copyable(m.fatherId),
-      motherId: copyable(m.motherId),
-    });
-    setShowDied(m.deathYear != null);
-    setImageStorageId(m.imageStorageId ?? null);
-    setPreviewUrl(m.imageUrl ?? null);
+    setBusy(true);
+    try {
+      await add({ personId: m._id, familyId });
+      toast.success("Added to this register.", { description: m.name });
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not add to the register.",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const save = async () => {
-    // The link holds only while the name it was taken from is unchanged.
-    const link =
-      linked && linked.name.toLowerCase() === form.name.trim().toLowerCase()
-        ? linked
-        : null;
     setBusy(true);
     const payload = {
       name: form.name.trim(),
@@ -1051,23 +1073,15 @@ function PersonDialog({
         await update({ personId: editing._id, ...payload });
         toast.success("The entry has been amended.");
       } else {
-        await create({ familyId, ...payload, linkedPersonId: link?.id });
-        toast.success(
-          link
-            ? `Entered as the same person as in ${link.familyName || "the other register"}.`
-            : "Entered into the register.",
-          { description: payload.name },
-        );
+        await create({ familyId, ...payload });
+        toast.success("Entered into the register.", {
+          description: payload.name,
+        });
       }
-      setLinked(null);
       onOpenChange(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not save.";
-      // Mutations are atomic: a rejected link leaves nothing behind.
-      toast.error(
-        link ? "The link is not possible. Nothing was saved." : message,
-        { description: link ? message : undefined },
-      );
+      toast.error(message);
     } finally {
       setBusy(false);
     }
@@ -1151,7 +1165,7 @@ function PersonDialog({
                             )}
                           </span>
                           <span className="ml-auto shrink-0 text-[9px] tracking-wider text-muted-foreground uppercase">
-                            {m.familyId === familyId
+                            {inRegister(m, familyId)
                               ? "This register"
                               : m.familyName}
                           </span>
@@ -1165,8 +1179,9 @@ function PersonDialog({
                     <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
                       Exists
                     </span>
-                    {existingMatch.name} is already in this register. Adding a
-                    second copy would never join the first.
+                    {existingMatch.name} is already in this register. Open their
+                    entry to amend it, or use another name if this is a
+                    different person.
                   </p>
                 )}
               </div>
@@ -1405,10 +1420,9 @@ function PersonDialog({
               {promptMatch && (
                 <>
                   “{promptMatch.name}” is already recorded in{" "}
-                  {promptMatch.familyName || "another register"}. Add them here
-                  as the same person? Their details are copied from that record
-                  and the two registers stay joined. Marriages there are left
-                  untouched.
+                  {promptMatch.familyName || "another register"}. Add them to
+                  this register as the same person? They stay one entry, so
+                  their marriages and details are the ones already on file.
                 </>
               )}
             </AlertDialogDescription>
@@ -1416,9 +1430,46 @@ function PersonDialog({
           <AlertDialogFooter>
             <AlertDialogCancel>Not now</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => promptMatch && addAsSame(promptMatch)}
+              disabled={busy}
+              onClick={() => promptMatch && addToRegister(promptMatch)}
             >
-              Add as the same person
+              Add to this register
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={promptLocal != null}
+        onOpenChange={(o) => {
+          if (!o && promptLocal) setAskedLocal(promptLocal._id);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-serif">
+              Already in this register
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {promptLocal && (
+                <>
+                  “{promptLocal.name}” is already registered here. Open their
+                  entry to amend it, or choose “Not now” and use another name
+                  if this is a different person.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!promptLocal) return;
+                setAskedLocal(promptLocal._id);
+                onOpenEntry(promptLocal._id);
+              }}
+            >
+              Open entry
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

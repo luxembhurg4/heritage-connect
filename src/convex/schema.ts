@@ -52,14 +52,11 @@ const schema = defineSchema(
       .index("by_slug", ["slug"])
       .index("by_creator", ["createdBy"]),
 
-    // People belonging to a family register.
+    // People are one row per human. Membership in a register is a
+    // `registrations` row, so the same person can stand in several registers.
+    // familyId is the home register (badge label, legacy reads).
     // Relationships: fatherId/motherId create lineage (shared parents => siblings,
     // detected automatically); partnerId is a single spouse/partner link.
-    // Indexes:
-    //   by_family      — full register listing
-    //   by_parents     — find siblings efficiently (shared father or mother)
-    //   by_descendants — find children of a given person
-    //   by_ancestors   — find parents of a given person
     people: defineTable({
       familyId: v.id("families"),
       name: v.string(),
@@ -69,8 +66,8 @@ const schema = defineSchema(
       fatherId: v.optional(v.id("people")),
       motherId: v.optional(v.id("people")),
       partnerId: v.optional(v.id("people")),
-      // Same person recorded in another register: a one-way pointer used to
-      // join two trees. Not a marriage — partnerId stays untouched.
+      // Legacy: a same-person pointer from before registrations. The
+      // migration merges these pairs; new entries no longer set it.
       linkedPersonId: v.optional(v.id("people")),
       imageStorageId: v.optional(v.id("_storage")),
       imageUrl: v.optional(v.string()),
@@ -79,6 +76,15 @@ const schema = defineSchema(
       .index("by_parents_father", ["familyId", "fatherId"])
       .index("by_parents_mother", ["familyId", "motherId"])
       .index("by_descendants", ["familyId", "fatherId", "motherId"]),
+
+    // A person's membership in a register: one person, many registers.
+    registrations: defineTable({
+      personId: v.id("people"),
+      familyId: v.id("families"),
+    })
+      .index("by_family", ["familyId"])
+      .index("by_person", ["personId"])
+      .index("by_pair", ["personId", "familyId"]),
   },
   {
     schemaValidation: false,
