@@ -790,6 +790,10 @@ function PersonDialog({
   const [form, setForm] = useState<PersonFormState>(EMPTY_FORM);
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // True from the start of a save until the dialog is reopened: the new row
+  // arrives in `members` before the dialog closes, which would otherwise
+  // prompt “already in this register” about the entry just created.
+  const [closing, setClosing] = useState(false);
   // Matches already answered, so the prompt does not nag on every keystroke.
   const [asked, setAsked] = useState<string | null>(null);
   const [askedLocal, setAskedLocal] = useState<string | null>(null);
@@ -840,9 +844,11 @@ function PersonDialog({
   }, [needle, lookup, editing, familyId]);
   // Asked once per match, as soon as the typed name matches a person.
   const promptMatch =
-    !editing && otherMatch && otherMatch._id !== asked ? otherMatch : null;
+    !editing && !closing && otherMatch && otherMatch._id !== asked
+      ? otherMatch
+      : null;
   const promptLocal =
-    !editing && existingMatch && existingMatch._id !== askedLocal
+    !editing && !closing && existingMatch && existingMatch._id !== askedLocal
       ? existingMatch
       : null;
   // Names on file that contain what is typed: the field doubles as a search bar.
@@ -882,6 +888,7 @@ function PersonDialog({
     setCropSrc(null);
     setAsked(null);
     setAskedLocal(null);
+    setClosing(false);
     setNameOpen(false);
   }
   if (!open && prefillKey !== null) {
@@ -1040,11 +1047,13 @@ function PersonDialog({
   const addToRegister = async (m: NameMatch) => {
     setAsked(m._id);
     setBusy(true);
+    setClosing(true);
     try {
       await add({ personId: m._id, familyId });
       toast.success("Added to this register.", { description: m.name });
       onOpenChange(false);
     } catch (err) {
+      setClosing(false);
       toast.error(
         err instanceof Error ? err.message : "Could not add to the register.",
       );
@@ -1055,6 +1064,7 @@ function PersonDialog({
 
   const save = async () => {
     setBusy(true);
+    setClosing(true);
     const payload = {
       name: form.name.trim(),
       sex:
@@ -1081,6 +1091,7 @@ function PersonDialog({
       onOpenChange(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not save.";
+      setClosing(false);
       toast.error(message);
     } finally {
       setBusy(false);
