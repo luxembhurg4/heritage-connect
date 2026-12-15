@@ -33,7 +33,11 @@ export const lookupByName = query({
         sex: p.sex,
         birthYear: p.birthYear,
         deathYear: p.deathYear,
+        fatherId: p.fatherId,
+        motherId: p.motherId,
         partnerId: p.partnerId,
+        imageStorageId: p.imageStorageId,
+        imageUrl: p.imageUrl,
       });
     }
     return matches.slice(0, 20);

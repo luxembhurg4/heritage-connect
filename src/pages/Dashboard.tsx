@@ -80,6 +80,8 @@ type NameMatch = {
   motherId?: Id<"people">;
   partnerId?: Id<"people">;
   familyName?: string;
+  imageStorageId?: Id<"_storage">;
+  imageUrl?: string;
 };
 
 interface PersonFormState {
@@ -763,7 +765,13 @@ function PersonDialog({
   const [form, setForm] = useState<PersonFormState>(EMPTY_FORM);
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [linkTarget, setLinkTarget] = useState<NameMatch | null>(null);
+  // The same-person link the curator accepted, and the match already answered.
+  const [linked, setLinked] = useState<{
+    id: Id<"people">;
+    name: string;
+    familyName?: string;
+  } | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const [nameOpen, setNameOpen] = useState(false);
   const [imageStorageId, setImageStorageId] = useState<Id<"_storage"> | null>(
     null,
@@ -808,6 +816,9 @@ function PersonDialog({
       ) ?? null
     );
   }, [needle, lookup, familyId, editing]);
+  // Asked once per match, as soon as the typed name matches a person elsewhere.
+  const promptMatch =
+    !editing && otherMatch && otherMatch._id !== asked ? otherMatch : null;
   // Names on file that contain what is typed: the field doubles as a search bar.
   const suggestions = useMemo<NameMatch[]>(() => {
     const q = form.name.trim().toLowerCase();
@@ -843,7 +854,8 @@ function PersonDialog({
     setPreviewUrl(editing?.imageUrl ?? null);
     setShowDied(editing?.deathYear != null);
     setCropSrc(null);
-    setLinkTarget(null);
+    setLinked(null);
+    setAsked(null);
     setNameOpen(false);
   }
   if (!open && prefillKey !== null) {
@@ -992,10 +1004,34 @@ function PersonDialog({
     setNameOpen(false);
   };
 
-  const save = async (
-    linkedPersonId?: Id<"people">,
-    linkedFamilyName?: string,
-  ) => {
+  // “Yes, the same person”: copy what the record carries and link the two.
+  const addAsSame = (m: NameMatch) => {
+    setAsked(m._id);
+    setLinked({ id: m._id, name: m.name, familyName: m.familyName });
+    // Parents are copied when this curator curates their register (the create
+    // rule); otherwise the entry would be rejected. The partner is left alone
+    // so no marriage is moved between trees.
+    const copyable = (id?: Id<"people">) =>
+      id && everyone.some((x) => x._id === id) ? id : NONE;
+    set({
+      name: m.name,
+      sex: m.sex ?? NONE,
+      birthYear: m.birthYear?.toString() ?? "",
+      deathYear: m.deathYear?.toString() ?? "",
+      fatherId: copyable(m.fatherId),
+      motherId: copyable(m.motherId),
+    });
+    setShowDied(m.deathYear != null);
+    setImageStorageId(m.imageStorageId ?? null);
+    setPreviewUrl(m.imageUrl ?? null);
+  };
+
+  const save = async () => {
+    // The link holds only while the name it was taken from is unchanged.
+    const link =
+      linked && linked.name.toLowerCase() === form.name.trim().toLowerCase()
+        ? linked
+        : null;
     setBusy(true);
     const payload = {
       name: form.name.trim(),
@@ -1015,24 +1051,22 @@ function PersonDialog({
         await update({ personId: editing._id, ...payload });
         toast.success("The entry has been amended.");
       } else {
-        await create({ familyId, ...payload, linkedPersonId });
+        await create({ familyId, ...payload, linkedPersonId: link?.id });
         toast.success(
-          linkedPersonId
-            ? `Entered and linked to ${linkedFamilyName}.`
+          link
+            ? `Entered as the same person as in ${link.familyName || "the other register"}.`
             : "Entered into the register.",
           { description: payload.name },
         );
       }
-      setLinkTarget(null);
+      setLinked(null);
       onOpenChange(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not save.";
       // Mutations are atomic: a rejected link leaves nothing behind.
       toast.error(
-        linkedPersonId
-          ? "The link is not possible. Nothing was saved."
-          : message,
-        { description: linkedPersonId ? message : undefined },
+        link ? "The link is not possible. Nothing was saved." : message,
+        { description: link ? message : undefined },
       );
     } finally {
       setBusy(false);
@@ -1044,19 +1078,7 @@ function PersonDialog({
       toast.error("Every entry needs a name.");
       return;
     }
-    // A name already recorded in another register joins the two trees: ask
-    // before saving.
-    if (!editing && otherMatch) {
-      setLinkTarget(otherMatch);
-      return;
-    }
     await save();
-  };
-
-  const confirmLink = () => {
-    const target = linkTarget;
-    if (!target) return;
-    void save(target._id, target.familyName);
   };
 
   return (
@@ -1145,17 +1167,6 @@ function PersonDialog({
                     </span>
                     {existingMatch.name} is already in this register. Adding a
                     second copy would never join the first.
-                  </p>
-                )}
-                {otherMatch && (
-                  <p className="mt-1.5 text-[11px] italic leading-snug text-muted-foreground">
-                    <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
-                      Elsewhere
-                    </span>
-                    {otherMatch.name} is already recorded in{" "}
-                    {otherMatch.familyName || "another register"}. Adding this
-                    entry links the two registers — you will confirm before
-                    saving.
                   </p>
                 )}
               </div>
@@ -1380,32 +1391,34 @@ function PersonDialog({
       </Dialog>
 
       <AlertDialog
-        open={linkTarget != null}
+        open={promptMatch != null}
         onOpenChange={(o) => {
-          if (!o) setLinkTarget(null);
+          if (!o && promptMatch) setAsked(promptMatch._id);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="font-serif">
-              Link this register?
+              Add this person to the register?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {linkTarget && (
+              {promptMatch && (
                 <>
-                  “{linkTarget.name}” is already recorded in{" "}
-                  {linkTarget.familyName || "another register"}. Adding this
-                  entry will link this register to{" "}
-                  {linkTarget.familyName || "that register"}. The existing
-                  record and its marriages stay untouched.
+                  “{promptMatch.name}” is already recorded in{" "}
+                  {promptMatch.familyName || "another register"}. Add them here
+                  as the same person? Their details are copied from that record
+                  and the two registers stay joined. Marriages there are left
+                  untouched.
                 </>
               )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={confirmLink}>
-              Link and add
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => promptMatch && addAsSame(promptMatch)}
+            >
+              Add as the same person
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
