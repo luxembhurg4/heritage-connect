@@ -33,7 +33,11 @@ const schema = defineSchema(
 
       // Curator access, decided by an admin (ADMIN_EMAILS) on the Curator's Desk.
       curatorStatus: v.optional(
-        v.union(v.literal("pending"), v.literal("approved"), v.literal("declined")),
+        v.union(
+          v.literal("pending"),
+          v.literal("approved"),
+          v.literal("declined"),
+        ),
       ),
     }).index("email", ["email"]), // index for the email. do not remove or modify
 
@@ -65,6 +69,9 @@ const schema = defineSchema(
       fatherId: v.optional(v.id("people")),
       motherId: v.optional(v.id("people")),
       partnerId: v.optional(v.id("people")),
+      // Same person recorded in another register: a one-way pointer used to
+      // join two trees. Not a marriage — partnerId stays untouched.
+      linkedPersonId: v.optional(v.id("people")),
       imageStorageId: v.optional(v.id("_storage")),
       imageUrl: v.optional(v.string()),
     })

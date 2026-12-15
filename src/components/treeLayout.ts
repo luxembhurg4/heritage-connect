@@ -29,12 +29,16 @@ export type Person = {
   motherId?: string | null;
   partnerId?: string | null;
   imageUrl?: string;
+  // Same person recorded in another register (a pointer, not a marriage).
+  linkedPersonId?: string | null;
 };
 
 export type PersonNodeData = {
   person: Person;
   focused: boolean;
   badge?: string;
+  // The register where the same person is also recorded.
+  linked?: string;
   // Sibling boxes are nodes stacked as one box: this is the row's place in
   // it (unset for a card on its own).
   part?: "top" | "middle" | "bottom";
@@ -54,6 +58,8 @@ export function buildLayout(
   generationsShown?: number,
   // People whose whole line below is revealed, whatever the generations shown.
   opened: Set<string> = new Set(),
+  // Local people recorded in another register too → that register's name.
+  linked?: Map<string, string>,
 ): { nodes: Node[]; edges: Edge[]; total: number; shown: number } {
   const byId = new Map(all.map((p) => [p._id, p]));
   const kids = new Map<string, Person[]>();
@@ -69,7 +75,8 @@ export function buildLayout(
   }
   // Only parents on this tree count: someone whose parents are recorded in
   // another register starts a line here, like a founder.
-  const hasParents = (p: Person) => byId.has(p.fatherId ?? "") || byId.has(p.motherId ?? "");
+  const hasParents = (p: Person) =>
+    byId.has(p.fatherId ?? "") || byId.has(p.motherId ?? "");
   const partner = (p: Person) => byId.get(partnerOf.get(p._id) ?? "");
   // Married-in: no recorded parents but a partner who has them. They take
   // the partner's row instead of row 0, so their children don't collapse up.
@@ -96,7 +103,8 @@ export function buildLayout(
       for (const c of kids.get(id) ?? []) seed(c._id, gen.get(id)! + 1);
     }
   };
-  for (const p of all) if (!hasParents(p) && !isMarriedIn.has(p._id)) seed(p._id, 0);
+  for (const p of all)
+    if (!hasParents(p) && !isMarriedIn.has(p._id)) seed(p._id, 0);
   walk();
   let progressed = true;
   while (progressed) {
@@ -110,7 +118,6 @@ export function buildLayout(
   // People unreachable from a root (broken/cyclic links) stay visible on row 0.
   for (const p of all) if (!gen.has(p._id)) gen.set(p._id, 0);
 
-
   const byAge = (a: Person, b: Person) =>
     (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
     a.name.localeCompare(b.name) ||
@@ -120,8 +127,12 @@ export function buildLayout(
   const rides = (p: Person) => {
     const q = partner(p);
     return (
-      !!q && !hasParents(p) && gen.get(q._id) === gen.get(p._id) &&
-      (hasParents(q) || badge.has(p._id) || (!badge.has(q._id) && byAge(q, p) < 0))
+      !!q &&
+      !hasParents(p) &&
+      gen.get(q._id) === gen.get(p._id) &&
+      (hasParents(q) ||
+        badge.has(p._id) ||
+        (!badge.has(q._id) && byAge(q, p) < 0))
     );
   };
   const riderOf = (lead: Person) => {
@@ -147,10 +158,13 @@ export function buildLayout(
     const lead = leadOf(a);
     const r = riderOf(lead);
     const ps = [p.fatherId, p.motherId];
-    return r && ps.includes(lead._id) && ps.includes(r._id) ? unionId(lead._id, r._id) : a._id;
+    return r && ps.includes(lead._id) && ps.includes(r._id)
+      ? unionId(lead._id, r._id)
+      : a._id;
   };
   // Unpartnered and childless: share one sibling box instead of a column each.
-  const isLeaf = (p: Person) => !partnerOf.has(p._id) && !kids.get(p._id)?.length;
+  const isLeaf = (p: Person) =>
+    !partnerOf.has(p._id) && !kids.get(p._id)?.length;
 
   const roots: Person[] = [];
   const under = new Map<string, Person[]>();
@@ -171,11 +185,16 @@ export function buildLayout(
   }
   // The stepper counts this register's generations; other registers' open
   // in full when their branch is opened.
-  const total = Math.max(0, ...all.filter((p) => !badge.has(p._id)).map((p) => gen.get(p._id)!)) + 1;
+  const total =
+    Math.max(
+      0,
+      ...all.filter((p) => !badge.has(p._id)).map((p) => gen.get(p._id)!),
+    ) + 1;
   const generations =
     generationsShown ?? (total <= SHOW_ALL_UP_TO ? total : DEEP_START);
   const hasBranch = (lead: Person) => !!under.get(lead._id)?.length;
-  const elsewhere = (lead: Person) => under.get(lead._id)!.every((k) => badge.has(k._id));
+  const elsewhere = (lead: Person) =>
+    under.get(lead._id)!.every((k) => badge.has(k._id));
   // Revealed if this unit or any unit above it was opened (lead or spouse).
   const revealed = (lead: Person | undefined): boolean => {
     for (let p = lead; p; ) {
@@ -191,7 +210,10 @@ export function buildLayout(
     (gen.get(lead._id)! >= generations - 1 || elsewhere(lead)) &&
     !revealed(lead);
   const hidden = (lead: Person): number =>
-    (under.get(lead._id) ?? []).reduce((n, k) => n + (riderOf(k) ? 2 : 1) + hidden(k), 0);
+    (under.get(lead._id) ?? []).reduce(
+      (n, k) => n + (riderOf(k) ? 2 : 1) + hidden(k),
+      0,
+    );
   // A unit's children left to right, eldest first: each branch in its own
   // column, and siblings next in age who are unpartnered and childless (same
   // parents) sharing one box.
@@ -202,33 +224,39 @@ export function buildLayout(
     for (const k of (under.get(lead._id) ?? []).sort(byAge)) {
       const last = row[row.length - 1];
       if (!isLeaf(k)) row.push({ branch: k });
-      else if (last && "leaves" in last && last.source === sourceOf(k)) last.leaves.push(k);
+      else if (last && "leaves" in last && last.source === sourceOf(k))
+        last.leaves.push(k);
       else row.push({ source: sourceOf(k), leaves: [k] });
     }
     return row;
   };
-  const slotWidth = (s: Slot) => ("branch" in s ? width.get(s.branch._id)! : NODE_WIDTH);
+  const slotWidth = (s: Slot) =>
+    "branch" in s ? width.get(s.branch._id)! : NODE_WIDTH;
 
   // Bottom-up widths (growing each generation band to its tallest card or
   // box as we go), then top-down placement. Children are centred under the point their line
   // leaves the unit: the union of a side-by-side couple, the bottom card of
   // a couple, or a single card's middle. reach = unit's extent each side of it.
   const reach = (lead: Person): [number, number] =>
-    !riderOf(lead) ? [NODE_WIDTH / 2, NODE_WIDTH / 2]
-    : isCard(lead) ? [NODE_WIDTH / 2 + OFFSET, NODE_WIDTH / 2]
-    : [NODE_WIDTH + FOUNDER_GAP / 2, NODE_WIDTH + FOUNDER_GAP / 2];
+    !riderOf(lead)
+      ? [NODE_WIDTH / 2, NODE_WIDTH / 2]
+      : isCard(lead)
+        ? [NODE_WIDTH / 2 + OFFSET, NODE_WIDTH / 2]
+        : [NODE_WIDTH + FOUNDER_GAP / 2, NODE_WIDTH + FOUNDER_GAP / 2];
   const rowWidth = (ws: number[]) =>
     ws.length ? ws.reduce((s, w) => s + w, 0) + GAP * (ws.length - 1) : 0;
   const width = new Map<string, number>();
   const anchorAt = new Map<string, number>(); // line point, from the block's left
   const bandHeight = new Map<number, number>();
-  const grow = (g: number, h: number) => bandHeight.set(g, Math.max(bandHeight.get(g) ?? 0, h));
+  const grow = (g: number, h: number) =>
+    bandHeight.set(g, Math.max(bandHeight.get(g) ?? 0, h));
   const measure = (lead: Person): number => {
     const g = gen.get(lead._id)!;
     grow(g, isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT);
     const row = childrenOf(lead);
-    for (const s of row) if ("branch" in s) measure(s.branch);
-    else grow(g + 1, s.leaves.length * NODE_HEIGHT);
+    for (const s of row)
+      if ("branch" in s) measure(s.branch);
+      else grow(g + 1, s.leaves.length * NODE_HEIGHT);
     const half = rowWidth(row.map(slotWidth)) / 2;
     const [l, r] = reach(lead);
     anchorAt.set(lead._id, Math.max(l, half));
@@ -259,7 +287,8 @@ export function buildLayout(
     if (rider && isCard(lead)) {
       pos.set(lead._id, { x: a - NODE_WIDTH / 2 - OFFSET, y });
       pos.set(rider._id, { x: a - NODE_WIDTH / 2, y: y + NODE_HEIGHT });
-      for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)]) bottomOf.set(id, rider._id);
+      for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)])
+        bottomOf.set(id, rider._id);
     } else if (rider) {
       pos.set(lead._id, { x: a - NODE_WIDTH - FOUNDER_GAP / 2, y });
       pos.set(rider._id, { x: a + FOUNDER_GAP / 2, y });
@@ -273,7 +302,10 @@ export function buildLayout(
         leaves.forEach((l, i) => {
           pos.set(l._id, { x: cx, y: bandTop.get(g + 1)! + i * NODE_HEIGHT });
           if (leaves.length > 1)
-            part.set(l._id, i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle");
+            part.set(
+              l._id,
+              i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle",
+            );
         });
       }
       cx += slotWidth(s) + GAP;
@@ -302,10 +334,15 @@ export function buildLayout(
         focused: p._id === focusId,
         // Named where the line enters another register, not on every card of
         // it (nor twice on a couple from there).
-        badge: badge.get(p._id) === badge.get((rides(p) ? partner(p) : attach(p))?._id ?? "") ? undefined : badge.get(p._id),
+        badge:
+          badge.get(p._id) ===
+          badge.get((rides(p) ? partner(p) : attach(p))?._id ?? "")
+            ? undefined
+            : badge.get(p._id),
         part: part.get(p._id),
         spouse: card && p !== lead,
         hidden: host === p && folded(lead) ? hidden(lead) : 0,
+        linked: linked?.get(p._id),
       } satisfies PersonNodeData,
     };
   });
@@ -325,7 +362,13 @@ export function buildLayout(
   // partners apart without one (e.g. married cousins) get a ⚭ label instead.
   const edges: Edge[] = [];
   for (const [a, b] of partnerOf) {
-    if (a > b || !pos.has(a) || !pos.has(b) || (bottomOf.has(a) && from(a) === from(b))) continue;
+    if (
+      a > b ||
+      !pos.has(a) ||
+      !pos.has(b) ||
+      (bottomOf.has(a) && from(a) === from(b))
+    )
+      continue;
     const [l, r] = pos.get(a)!.x <= pos.get(b)!.x ? [a, b] : [b, a];
     edges.push({
       id: `m:${l}:${r}`,
@@ -334,23 +377,44 @@ export function buildLayout(
       sourceHandle: "r",
       targetHandle: "l",
       type: "straight",
-      label: riderOf(byId.get(l)!)?._id === r || riderOf(byId.get(r)!)?._id === l ? undefined : "⚭",
+      label:
+        riderOf(byId.get(l)!)?._id === r || riderOf(byId.get(r)!)?._id === l
+          ? undefined
+          : "⚭",
     });
   }
   for (const p of shown) {
     const rider = riderOf(p);
     if (!rider || isCard(p)) continue;
     const { x, y } = pos.get(p._id)!;
-    nodes.push(point(unionId(p._id, rider._id), x + NODE_WIDTH + FOUNDER_GAP / 2, y + NODE_HEIGHT / 2));
+    nodes.push(
+      point(
+        unionId(p._id, rider._id),
+        x + NODE_WIDTH + FOUNDER_GAP / 2,
+        y + NODE_HEIGHT / 2,
+      ),
+    );
   }
   // A sibling box gets one line from above, into its top row.
   for (const b of boxTops)
-    edges.push({ id: `c:${b.top}`, source: from(b.source), target: b.top, type: "smoothstep" });
+    edges.push({
+      id: `c:${b.top}`,
+      source: from(b.source),
+      target: b.top,
+      type: "smoothstep",
+    });
   const direct = (id: string, p: Person) =>
-    edges.push({ id: `c:${id}:${p._id}`, source: id, target: p._id, type: "smoothstep" });
+    edges.push({
+      id: `c:${id}:${p._id}`,
+      source: id,
+      target: p._id,
+      type: "smoothstep",
+    });
   for (const p of shown) {
     const a = attach(p);
-    const parents = [p.fatherId, p.motherId].filter((id): id is string => !!id && pos.has(id));
+    const parents = [p.fatherId, p.motherId].filter(
+      (id): id is string => !!id && pos.has(id),
+    );
     if (!a) {
       // Broken or cyclic links: still show each recorded parent.
       parents.forEach((id) => direct(id, p));
@@ -358,10 +422,17 @@ export function buildLayout(
     }
     const source = sourceOf(p);
     if (!isLeaf(p))
-      edges.push({ id: `c:${p._id}`, source: from(source), target: p._id, type: "smoothstep" });
+      edges.push({
+        id: `c:${p._id}`,
+        source: from(source),
+        target: p._id,
+        type: "smoothstep",
+      });
     // shortcut: a second parent outside the attached couple (e.g. cousins who
     // married) gets a direct line that may cross other families.
-    parents.filter((id) => id !== a._id && !source.includes(id)).forEach((id) => direct(id, p));
+    parents
+      .filter((id) => id !== a._id && !source.includes(id))
+      .forEach((id) => direct(id, p));
   }
 
   return { nodes, edges, total, shown: Math.min(generations, total) };

@@ -58,7 +58,8 @@ export default function FamilyTreeCanvas({
     const byId = new Map(linked.people.map((p) => [p._id, p]));
     const kids = new Map<string, Person[]>();
     for (const p of linked.people)
-      for (const id of [p.fatherId, p.motherId]) if (id) kids.set(id, [...(kids.get(id) ?? []), p]);
+      for (const id of [p.fatherId, p.motherId])
+        if (id) kids.set(id, [...(kids.get(id) ?? []), p]);
     const keep = new Map(people.map((p) => [p._id, p]));
     const queue = [...people];
     const add = (p?: Person) => {
@@ -72,7 +73,8 @@ export default function FamilyTreeCanvas({
     }
     const register = new Map(linked.families.map((f) => [f._id, f.name]));
     for (const p of keep.values())
-      if (!localIds.has(p._id)) badges.set(p._id, `❦ ${register.get(byId.get(p._id)!.familyId) ?? ""}`);
+      if (!localIds.has(p._id))
+        badges.set(p._id, `❦ ${register.get(byId.get(p._id)!.familyId) ?? ""}`);
     return { all: [...keep.values()], badges };
   }, [people, linked, localIds]);
 
@@ -80,14 +82,27 @@ export default function FamilyTreeCanvas({
   // a card reveals everything below that person; the stepper resets that.
   const [generations, setGenerations] = useState<number>();
   const [opened, setOpened] = useState(() => new Set<string>());
+  // The same person recorded in another register: name that register on the card.
+  const linkedNames = useMemo(() => {
+    const names = new Map<string, string>();
+    if (!linked) return names;
+    const byId = new Map(linked.people.map((p) => [p._id, p]));
+    const register = new Map(linked.families.map((f) => [f._id, f.name]));
+    for (const p of people) {
+      const target = p.linkedPersonId && byId.get(p.linkedPersonId);
+      if (target) names.set(p._id, register.get(target.familyId) ?? "");
+    }
+    return names;
+  }, [people, linked]);
   const { nodes, edges, total, shown } = useMemo(
-    () => buildLayout(all, focusId, badges, generations, opened),
-    [all, focusId, badges, generations, opened],
+    () => buildLayout(all, focusId, badges, generations, opened, linkedNames),
+    [all, focusId, badges, generations, opened, linkedNames],
   );
   // Fit the tree once React Flow has measured newly shown cards.
   // shortcut: fixed 50 ms wait for measuring — upgrade to useNodesInitialized
   // if the tree is ever wrapped in a ReactFlowProvider.
-  const refit = () => window.setTimeout(() => flow?.fitView({ maxZoom: 1, duration: 300 }), 50);
+  const refit = () =>
+    window.setTimeout(() => flow?.fitView({ maxZoom: 1, duration: 300 }), 50);
   const step = (n: number) => {
     setGenerations(n);
     setOpened(new Set());
@@ -96,8 +111,17 @@ export default function FamilyTreeCanvas({
   // Clicking a card reveals everything below it; when that shows more
   // people (e.g. a branch recorded in another register), fit them in.
   const open = (id: string) => {
-    const partnerId = (nodes.find((n) => n.id === id)?.data as PersonNodeData | undefined)?.person.partnerId;
-    if (nodes.some((n) => (n.id === id || n.id === partnerId) && (n.data as PersonNodeData).hidden)) refit();
+    const partnerId = (
+      nodes.find((n) => n.id === id)?.data as PersonNodeData | undefined
+    )?.person.partnerId;
+    if (
+      nodes.some(
+        (n) =>
+          (n.id === id || n.id === partnerId) &&
+          (n.data as PersonNodeData).hidden,
+      )
+    )
+      refit();
     setOpened((s) => new Set(s).add(id));
   };
 
@@ -119,10 +143,14 @@ export default function FamilyTreeCanvas({
     centredOn.current = focusId;
     const node = flow.getNode(focusId);
     if (node)
-      flow.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, {
-        zoom: Math.max(flow.getZoom(), 0.8),
-        duration: 400,
-      });
+      flow.setCenter(
+        node.position.x + NODE_WIDTH / 2,
+        node.position.y + NODE_HEIGHT / 2,
+        {
+          zoom: Math.max(flow.getZoom(), 0.8),
+          duration: 400,
+        },
+      );
   }, [flow, focusId]);
   const pick = (id: string) => {
     if (!localIds.has(id)) return; // foreign spouses aren't in this register
@@ -151,7 +179,8 @@ export default function FamilyTreeCanvas({
   const wrapRef = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   useEffect(() => {
-    const onChange = () => setFull(document.fullscreenElement === wrapRef.current);
+    const onChange = () =>
+      setFull(document.fullscreenElement === wrapRef.current);
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
@@ -165,11 +194,15 @@ export default function FamilyTreeCanvas({
     let last = { w: el.clientWidth, h: el.clientHeight };
     let timer: number | undefined;
     const observer = new ResizeObserver(() => {
-      const w = el.clientWidth, h = el.clientHeight;
+      const w = el.clientWidth,
+        h = el.clientHeight;
       if (w === last.w && Math.abs(h - last.h) < 100) return;
       last = { w, h };
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => flow.fitView({ maxZoom: 1, duration: 200 }), 150);
+      timer = window.setTimeout(
+        () => flow.fitView({ maxZoom: 1, duration: 200 }),
+        150,
+      );
     });
     observer.observe(el);
     return () => {
@@ -178,7 +211,9 @@ export default function FamilyTreeCanvas({
     };
   }, [flow]);
   const toggleFull = () =>
-    document.fullscreenElement ? document.exitFullscreen() : wrapRef.current?.requestFullscreen();
+    document.fullscreenElement
+      ? document.exitFullscreen()
+      : wrapRef.current?.requestFullscreen();
   // The dialog opens outside the full-screen tree, so leave full screen first.
   const [exporting, setExporting] = useState(false);
   const startExport = () => {
@@ -236,7 +271,11 @@ export default function FamilyTreeCanvas({
               {full ? <Minimize2 /> : <Maximize2 />}
             </ControlButton>
           )}
-          <ControlButton onClick={startExport} title="Save as image" aria-label="Save as image">
+          <ControlButton
+            onClick={startExport}
+            title="Save as image"
+            aria-label="Save as image"
+          >
             <Download />
           </ControlButton>
         </Controls>
@@ -283,7 +322,9 @@ export default function FamilyTreeCanvas({
         open={exporting}
         onOpenChange={setExporting}
         flow={flow}
-        viewport={() => wrapRef.current?.querySelector<HTMLElement>(".react-flow__viewport")}
+        viewport={() =>
+          wrapRef.current?.querySelector<HTMLElement>(".react-flow__viewport")
+        }
         name={name}
       />
     </div>
@@ -296,7 +337,7 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, badge, part, spouse, hidden } = data;
+  const { person, focused, badge, part, spouse, hidden, linked } = data;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -329,8 +370,18 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           type when an edge does not name one. */}
       <Handle type="target" position={Position.Top} className="!opacity-0" />
       <Handle type="source" position={Position.Bottom} className="!opacity-0" />
-      <Handle id="l" type="target" position={Position.Left} className="!opacity-0" />
-      <Handle id="r" type="source" position={Position.Right} className="!opacity-0" />
+      <Handle
+        id="l"
+        type="target"
+        position={Position.Left}
+        className="!opacity-0"
+      />
+      <Handle
+        id="r"
+        type="source"
+        position={Position.Right}
+        className="!opacity-0"
+      />
       {person.imageUrl ? (
         <img
           src={person.imageUrl}
@@ -354,18 +405,28 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         <div
           className={cn(
             "line-clamp-2 font-serif font-semibold",
-            person.name.length > 20 ? "text-[12px] leading-tight" : "text-[13px] leading-snug",
+            person.name.length > 20
+              ? "text-[12px] leading-tight"
+              : "text-[13px] leading-snug",
           )}
         >
           {person.name}
         </div>
-        {(years || badge) && (
+        {(years || badge || linked) && (
           <div className="truncate text-[11px] italic leading-tight text-muted-foreground">
             {years}
             {badge && (
               <span className="not-italic text-[9px] tracking-widest text-primary">
                 {years && " · "}
                 {badge}
+              </span>
+            )}
+            {linked && (
+              <span
+                className="not-italic text-[9px] tracking-widest text-accent-foreground"
+                title={`The same person is recorded in ${linked}`}
+              >
+                {(years || badge) && " · "}↗ {linked}
               </span>
             )}
           </div>

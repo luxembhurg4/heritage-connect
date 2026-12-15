@@ -13,6 +13,7 @@ const personFields = {
   fatherId: v.optional(v.id("people")),
   motherId: v.optional(v.id("people")),
   partnerId: v.optional(v.id("people")),
+  linkedPersonId: v.optional(v.id("people")),
   imageStorageId: v.optional(v.id("_storage")),
 };
 
@@ -32,7 +33,10 @@ export async function withPhoto<
   T extends { imageStorageId?: Id<"_storage">; imageUrl?: string },
 >(ctx: QueryCtx, p: T): Promise<T> {
   if (!p.imageStorageId) return p;
-  return { ...p, imageUrl: (await ctx.storage.getUrl(p.imageStorageId)) ?? p.imageUrl };
+  return {
+    ...p,
+    imageUrl: (await ctx.storage.getUrl(p.imageStorageId)) ?? p.imageUrl,
+  };
 }
 
 /** Everyone in a register. Public — the archive is browsable by anyone. */
@@ -84,6 +88,11 @@ export const create = mutation({
     const fatherId = args.fatherId || undefined;
     const motherId = args.motherId || undefined;
     const partnerId = args.partnerId || undefined;
+    const linkedPersonId = args.linkedPersonId || undefined;
+    if (linkedPersonId) {
+      const linked = await ctx.db.get(linkedPersonId);
+      if (!linked) throw new Error("The person to link was not found.");
+    }
     if (fatherId && fatherId === partnerId) {
       throw new Error("A father cannot also be the partner.");
     }
@@ -100,6 +109,7 @@ export const create = mutation({
       fatherId,
       motherId,
       partnerId,
+      linkedPersonId,
       imageUrl,
     });
     // Partnerships are reciprocal: if a partner was named, bind them back to
@@ -135,6 +145,15 @@ export const update = mutation({
     const fatherId = fields.fatherId || undefined;
     const motherId = fields.motherId || undefined;
     const partnerId = fields.partnerId || undefined;
+    // Omitted by the dialog on amend, so an existing link is preserved.
+    const linkedPersonId = fields.linkedPersonId ?? person.linkedPersonId;
+    if (linkedPersonId) {
+      if (linkedPersonId === personId) {
+        throw new Error("A person cannot be linked to themselves.");
+      }
+      const linked = await ctx.db.get(linkedPersonId);
+      if (!linked) throw new Error("The person to link was not found.");
+    }
     if (fatherId === personId || motherId === personId) {
       throw new Error("A person cannot be their own parent.");
     }
@@ -192,6 +211,7 @@ export const update = mutation({
       fatherId,
       motherId,
       partnerId,
+      linkedPersonId,
       imageStorageId: fields.imageStorageId,
       imageUrl: fields.imageStorageId
         ? ((await ctx.storage.getUrl(fields.imageStorageId)) ?? undefined)
@@ -234,7 +254,8 @@ export const repairCycles = mutation({
       if (p.partnerId) {
         const q = await ctx.db.get(p.partnerId);
         const isDescendant =
-          q?.fatherId === p._id || q?.motherId === p._id ||
+          q?.fatherId === p._id ||
+          q?.motherId === p._id ||
           (await reachesAncestor(ctx, p.partnerId, p._id));
         const isAncestor = await reachesAncestor(ctx, p._id, p.partnerId);
         // Partner bonds may cross registers — only sever if the partner no
@@ -271,6 +292,7 @@ export const remove = mutation({
       if (other.fatherId === personId) patch.fatherId = undefined;
       if (other.motherId === personId) patch.motherId = undefined;
       if (other.partnerId === personId) patch.partnerId = undefined;
+      if (other.linkedPersonId === personId) patch.linkedPersonId = undefined;
       if (Object.keys(patch).length > 0) {
         await ctx.db.patch(other._id, patch);
       }
@@ -279,10 +301,7 @@ export const remove = mutation({
   },
 });
 
-function validateYears(
-  birthYear?: number,
-  deathYear?: number,
-): void {
+function validateYears(birthYear?: number, deathYear?: number): void {
   if (
     birthYear !== undefined &&
     deathYear !== undefined &&
@@ -324,9 +343,7 @@ async function assertRelations(
     for (const relation of [fatherId, motherId]) {
       if (!relation) continue;
       if (await reachesAncestor(ctx, relation as string, selfId)) {
-        throw new Error(
-          "That would make an ancestor their own descendant.",
-        );
+        throw new Error("That would make an ancestor their own descendant.");
       }
     }
     // A partner may be neither an ancestor nor a descendant — such a bond
@@ -362,4 +379,3 @@ async function reachesAncestor(
   }
   return false;
 }
-

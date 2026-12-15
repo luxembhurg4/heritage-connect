@@ -49,10 +49,12 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 type Person = Doc<"people">;
 type FamilyDoc = Doc<"families">;
 
-
-
 const str = (v?: Id<"people"> | null) => v ?? NONE;
-const childIdEquals = (familyId: Id<"families">, a?: Id<"people"> | null, b?: Id<"people"> | null) => {
+const childIdEquals = (
+  familyId: Id<"families">,
+  a?: Id<"people"> | null,
+  b?: Id<"people"> | null,
+) => {
   if (a == null || b == null) return false;
   return a === b;
 };
@@ -68,6 +70,8 @@ const yearOf = (s: string): number | undefined => {
 /** A match from the name lookup — either a local member (full Person) or the
  *  slimmer shape returned by lineage.lookupByName (carries the register name). */
 type NameMatch = {
+  _id: Id<"people">;
+  familyId: Id<"families">;
   name: string;
   sex?: "male" | "female";
   birthYear?: number;
@@ -114,7 +118,9 @@ export default function Dashboard() {
   }, [families, selectedId]);
 
   const selected =
-    selectedId != null ? families?.find((f) => f._id === selectedId) : undefined;
+    selectedId != null
+      ? families?.find((f) => f._id === selectedId)
+      : undefined;
 
   const handleSignOut = async () => {
     await signOut();
@@ -174,7 +180,9 @@ export default function Dashboard() {
         ) : !access?.approved ? (
           <div className="frame-archive mx-auto max-w-lg rounded-sm bg-card p-10 text-center">
             <p className="font-serif text-xl font-semibold">
-              {access?.status === "declined" ? "Request declined" : "Request sent"}
+              {access?.status === "declined"
+                ? "Request declined"
+                : "Request sent"}
             </p>
             <p className="mt-3 text-sm italic leading-relaxed text-muted-foreground">
               {access?.status === "declined"
@@ -184,44 +192,44 @@ export default function Dashboard() {
           </div>
         ) : (
           <>
-          {access.isAdmin && <AccessPanel />}
-          <div className="grid gap-8 lg:grid-cols-12">
-            {/* Left: registers */}
-            <section className="lg:col-span-5">
-              <NewRegisterForm onCreated={(id) => setSelectedId(id)} />
-              <div className="mt-6 space-y-3">
-                {families.length === 0 ? (
-                  <p className="rounded-sm border border-dashed border-border p-6 text-center text-sm italic text-muted-foreground">
-                    No registers yet. Open your first above.
-                  </p>
-                ) : (
-                  families.map((family) => (
-                    <RegisterRow
-                      key={family._id}
-                      family={family}
-                      active={family._id === selectedId}
-                      onSelect={() => setSelectedId(family._id)}
-                    />
-                  ))
-                )}
-              </div>
-            </section>
-
-            {/* Right: curator panel */}
-            <section className="lg:col-span-7">
-              {selected ? (
-                <CuratorPanel key={selected._id} family={selected} />
-              ) : (
-                <div className="frame-archive flex h-full min-h-48 items-center justify-center rounded-sm bg-card p-10 text-center">
-                  <p className="text-sm italic leading-relaxed text-muted-foreground">
-                    Choose a register from your shelf,
-                    <br />
-                    or found a new one, to begin curating.
-                  </p>
+            {access.isAdmin && <AccessPanel />}
+            <div className="grid gap-8 lg:grid-cols-12">
+              {/* Left: registers */}
+              <section className="lg:col-span-5">
+                <NewRegisterForm onCreated={(id) => setSelectedId(id)} />
+                <div className="mt-6 space-y-3">
+                  {families.length === 0 ? (
+                    <p className="rounded-sm border border-dashed border-border p-6 text-center text-sm italic text-muted-foreground">
+                      No registers yet. Open your first above.
+                    </p>
+                  ) : (
+                    families.map((family) => (
+                      <RegisterRow
+                        key={family._id}
+                        family={family}
+                        active={family._id === selectedId}
+                        onSelect={() => setSelectedId(family._id)}
+                      />
+                    ))
+                  )}
                 </div>
-              )}
-            </section>
-          </div>
+              </section>
+
+              {/* Right: curator panel */}
+              <section className="lg:col-span-7">
+                {selected ? (
+                  <CuratorPanel key={selected._id} family={selected} />
+                ) : (
+                  <div className="frame-archive flex h-full min-h-48 items-center justify-center rounded-sm bg-card p-10 text-center">
+                    <p className="text-sm italic leading-relaxed text-muted-foreground">
+                      Choose a register from your shelf,
+                      <br />
+                      or found a new one, to begin curating.
+                    </p>
+                  </div>
+                )}
+              </section>
+            </div>
           </>
         )}
       </main>
@@ -236,10 +244,17 @@ function AccessPanel() {
   const people = useQuery(api.users.accessList);
   const setAccess = useMutation(api.users.setAccess);
   if (!people?.length) return null;
-  const act = (userId: Id<"users">, status: "approved" | "declined", done: string) =>
+  const act = (
+    userId: Id<"users">,
+    status: "approved" | "declined",
+    done: string,
+  ) =>
     setAccess({ userId, status }).then(
       () => toast.success(done),
-      (err) => toast.error(err instanceof Error ? err.message : "Could not update access."),
+      (err) =>
+        toast.error(
+          err instanceof Error ? err.message : "Could not update access.",
+        ),
     );
   const group = (status: "pending" | "approved", title: string) => {
     const list = people.filter((p) => p.status === status);
@@ -249,18 +264,36 @@ function AccessPanel() {
         <p className="label-archival mb-2 text-muted-foreground">{title}</p>
         <ul className="divide-y divide-border rounded-sm border border-border bg-card">
           {list.map((p) => (
-            <li key={p._id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              {p.image && <img src={p.image} alt="" className="size-8 rounded-full" />}
+            <li
+              key={p._id}
+              className="flex flex-wrap items-center gap-3 px-4 py-3"
+            >
+              {p.image && (
+                <img src={p.image} alt="" className="size-8 rounded-full" />
+              )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-serif text-sm font-semibold">{p.name ?? p.email}</p>
-                <p className="truncate text-xs text-muted-foreground">{p.email}</p>
+                <p className="truncate font-serif text-sm font-semibold">
+                  {p.name ?? p.email}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {p.email}
+                </p>
               </div>
               {status === "pending" ? (
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={() => act(p._id, "approved", `${p.email} can now curate.`)}>
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      act(p._id, "approved", `${p.email} can now curate.`)
+                    }
+                  >
                     Approve
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => act(p._id, "declined", "Request declined.")}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => act(p._id, "declined", "Request declined.")}
+                  >
                     Decline
                   </Button>
                 </div>
@@ -269,7 +302,9 @@ function AccessPanel() {
                   size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-destructive"
-                  onClick={() => act(p._id, "declined", `${p.email} can no longer curate.`)}
+                  onClick={() =>
+                    act(p._id, "declined", `${p.email} can no longer curate.`)
+                  }
                 >
                   Remove
                 </Button>
@@ -335,7 +370,10 @@ function NewRegisterForm({
       </h2>
       <div className="space-y-3">
         <div>
-          <Label htmlFor="family-name" className="label-archival text-muted-foreground">
+          <Label
+            htmlFor="family-name"
+            className="label-archival text-muted-foreground"
+          >
             Family Name
           </Label>
           <Input
@@ -347,7 +385,10 @@ function NewRegisterForm({
           />
         </div>
         <div>
-          <Label htmlFor="family-desc" className="label-archival text-muted-foreground">
+          <Label
+            htmlFor="family-desc"
+            className="label-archival text-muted-foreground"
+          >
             Description <span className="normal-case">(optional)</span>
           </Label>
           <Input
@@ -358,7 +399,11 @@ function NewRegisterForm({
             className="mt-1.5 bg-background/60 font-serif italic"
           />
         </div>
-        <Button type="submit" disabled={busy} className="label-archival w-full gap-2">
+        <Button
+          type="submit"
+          disabled={busy}
+          className="label-archival w-full gap-2"
+        >
           {busy && <Loader2 className="size-3.5 animate-spin" />}
           Open Register
         </Button>
@@ -386,9 +431,7 @@ function RegisterRow({
       onClick={onSelect}
       onKeyDown={(e) => e.key === "Enter" && onSelect()}
       className={`cursor-pointer rounded-sm border bg-card p-4 transition-all hover:border-primary/40 ${
-        active
-          ? "border-primary ring-1 ring-primary/40"
-          : "border-border"
+        active ? "border-primary ring-1 ring-primary/40" : "border-border"
       }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -474,7 +517,7 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
         <div>
           <h2 className="font-serif text-xl font-semibold">{family.name}</h2>
           <p className="text-xs italic text-muted-foreground">
-            {(people?.length ?? 0)} entries in the ledger
+            {people?.length ?? 0} entries in the ledger
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -570,7 +613,11 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
                             className="size-6 shrink-0 rounded-full border border-border object-cover"
                           />
                         ) : null}
-                        {person.sex === "male" ? "♂ " : person.sex === "female" ? "♀ " : ""}
+                        {person.sex === "male"
+                          ? "♂ "
+                          : person.sex === "female"
+                            ? "♀ "
+                            : ""}
                         <span className="truncate">{person.name}</span>
                       </span>
                     </td>
@@ -679,7 +726,10 @@ async function cropToBlob(src: string, area: Area): Promise<Blob> {
   ctx.drawImage(img, area.x, area.y, area.width, area.height, 0, 0, 256, 256);
   return new Promise((resolve, reject) =>
     canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("The photograph could not be prepared."))),
+      (b) =>
+        b
+          ? resolve(b)
+          : reject(new Error("The photograph could not be prepared.")),
       "image/jpeg",
       0.9,
     ),
@@ -713,6 +763,7 @@ function PersonDialog({
   const [form, setForm] = useState<PersonFormState>(EMPTY_FORM);
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkTarget, setLinkTarget] = useState<NameMatch | null>(null);
   const [imageStorageId, setImageStorageId] = useState<Id<"_storage"> | null>(
     null,
   );
@@ -726,25 +777,36 @@ function PersonDialog({
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Case-insensitive match for the name currently typed: this register's own
-  // members first, then a lookup across every register the curator owns — so a
-  // person already recorded on another tree is caught before saving.
-  const lookup = useQuery(api.lineage.lookupByName, { name: form.name });
+  // members first, then every other register — so a person already recorded on
+  // another tree is caught before saving and can be linked instead.
+  // Debounced so the global scan does not run on every keystroke.
+  const [lookupName, setLookupName] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setLookupName(form.name.trim()), 300);
+    return () => clearTimeout(t);
+  }, [form.name]);
+  const lookup = useQuery(api.lineage.lookupByName, { name: lookupName });
+  const needle = form.name.trim().toLowerCase();
   const existingMatch = useMemo<NameMatch | null>(() => {
-    const needle = form.name.trim().toLowerCase();
     if (!needle) return null;
-    const local = members.find(
-      (m) => m.name.toLowerCase() === needle && m._id !== editing?._id,
+    return (
+      members.find(
+        (m) => m.name.toLowerCase() === needle && m._id !== editing?._id,
+      ) ?? null
     );
-    if (local) return local;
-    if (
-      lookup &&
-      lookup._id !== editing?._id &&
-      lookup.name.toLowerCase() === needle
-    ) {
-      return lookup;
-    }
-    return null;
-  }, [form.name, members, lookup, editing]);
+  }, [needle, members, editing]);
+  // Same name recorded in another register — saving links the two trees.
+  const otherMatch = useMemo<NameMatch | null>(() => {
+    if (!needle) return null;
+    return (
+      (lookup ?? []).find(
+        (m) =>
+          m.familyId !== familyId &&
+          m._id !== editing?._id &&
+          m.name.toLowerCase() === needle,
+      ) ?? null
+    );
+  }, [needle, lookup, familyId, editing]);
 
   // Re-seed the form whenever the dialog opens for a different target.
   const targetKey = editing ? `edit:${editing._id}` : "create";
@@ -767,46 +829,71 @@ function PersonDialog({
     setPreviewUrl(editing?.imageUrl ?? null);
     setShowDied(editing?.deathYear != null);
     setCropSrc(null);
+    setLinkTarget(null);
   }
   if (!open && prefillKey !== null) {
     setPrefillKey(null);
   }
 
   const born = yearOf(form.birthYear);
-  const named = (p: Person) => `${p.name}${p.birthYear ? ` (${p.birthYear})` : ""}`;
+  const named = (p: Person) =>
+    `${p.name}${p.birthYear ? ` (${p.birthYear})` : ""}`;
   const notSelf = (p: Person) => p._id !== editing?._id;
   const isSet = (v: string) => !!v && v !== NONE;
   const byYear = (a?: number, b?: number) => (a ?? 9999) - (b ?? 9999);
 
   // This register first, then the curator's other registers, oldest first.
   // An already-recorded choice stays listed even if it no longer fits.
-  const picks = (fit: (p: Person) => boolean, current: string): PickOption[] => {
+  const picks = (
+    fit: (p: Person) => boolean,
+    current: string,
+  ): PickOption[] => {
     const list: PickOption[] = [
-      ...members.filter(fit).sort((a, b) => byYear(a.birthYear, b.birthYear)).map((m) => ({ value: m._id, label: named(m) })),
+      ...members
+        .filter(fit)
+        .sort((a, b) => byYear(a.birthYear, b.birthYear))
+        .map((m) => ({ value: m._id, label: named(m) })),
       ...otherMembers
         .filter(fit)
         .sort((a, b) => byYear(a.birthYear, b.birthYear))
-        .map((m) => ({ value: m._id, label: named(m), group: `From · ${m.familyName}` })),
+        .map((m) => ({
+          value: m._id,
+          label: named(m),
+          group: `From · ${m.familyName}`,
+        })),
     ];
     if (isSet(current) && !list.some((o) => o.value === current)) {
       const p = everyone.find((m) => m._id === current);
-      list.unshift({ value: current, label: p ? named(p) : "Recorded elsewhere" });
+      list.unshift({
+        value: current,
+        label: p ? named(p) : "Recorded elsewhere",
+      });
     }
     return list;
   };
 
   // Father / Mother: men or women (unrecorded sex stays listed) born before
   // this person (unknown years stay listed).
-  const older = (p: Person) => born == null || p.birthYear == null || p.birthYear < born;
+  const older = (p: Person) =>
+    born == null || p.birthYear == null || p.birthYear < born;
   const parentPicks = (not: "male" | "female", current: string) =>
     picks((m) => notSelf(m) && m.sex !== not && older(m), current);
   // Picking one parent fills in the other with their recorded partner, if empty.
-  const partnerIn = (id: string) => everyone.find((m) => m._id === id)?.partnerId;
-  const pickParent = (role: "fatherId" | "motherId", other: "fatherId" | "motherId", id: string) => {
+  const partnerIn = (id: string) =>
+    everyone.find((m) => m._id === id)?.partnerId;
+  const pickParent = (
+    role: "fatherId" | "motherId",
+    other: "fatherId" | "motherId",
+    id: string,
+  ) => {
     const spouse = isSet(id) ? partnerIn(id) : undefined;
     set({
       [role]: id,
-      ...(spouse && !isSet(form[other]) && everyone.some((m) => m._id === spouse) ? { [other]: spouse } : {}),
+      ...(spouse &&
+      !isSet(form[other]) &&
+      everyone.some((m) => m._id === spouse)
+        ? { [other]: spouse }
+        : {}),
     });
   };
 
@@ -823,7 +910,9 @@ function PersonDialog({
       notSelf(p) &&
       !partnered.has(p._id) &&
       (form.sex === NONE || !p.sex || p.sex !== form.sex) &&
-      (born == null || p.birthYear == null || Math.abs(p.birthYear - born) <= 10),
+      (born == null ||
+        p.birthYear == null ||
+        Math.abs(p.birthYear - born) <= 10),
     form.partnerId,
   );
 
@@ -883,11 +972,10 @@ function PersonDialog({
   const set = (patch: Partial<PersonFormState>) =>
     setForm((prev) => ({ ...prev, ...patch }));
 
-  const submit = async () => {
-    if (!form.name.trim()) {
-      toast.error("Every entry needs a name.");
-      return;
-    }
+  const save = async (
+    linkedPersonId?: Id<"people">,
+    linkedFamilyName?: string,
+  ) => {
     setBusy(true);
     const payload = {
       name: form.name.trim(),
@@ -907,248 +995,348 @@ function PersonDialog({
         await update({ personId: editing._id, ...payload });
         toast.success("The entry has been amended.");
       } else {
-        await create({ familyId, ...payload });
-        toast.success("Entered into the register.", {
-          description: payload.name,
-        });
+        await create({ familyId, ...payload, linkedPersonId });
+        toast.success(
+          linkedPersonId
+            ? `Entered and linked to ${linkedFamilyName}.`
+            : "Entered into the register.",
+          { description: payload.name },
+        );
       }
+      setLinkTarget(null);
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save.");
+      const message = err instanceof Error ? err.message : "Could not save.";
+      // Mutations are atomic: a rejected link leaves nothing behind.
+      toast.error(
+        linkedPersonId
+          ? "The link is not possible. Nothing was saved."
+          : message,
+        { description: linkedPersonId ? message : undefined },
+      );
     } finally {
       setBusy(false);
     }
   };
 
+  const submit = async () => {
+    if (!form.name.trim()) {
+      toast.error("Every entry needs a name.");
+      return;
+    }
+    // A name already recorded in another register joins the two trees: ask
+    // before saving.
+    if (!editing && otherMatch) {
+      setLinkTarget(otherMatch);
+      return;
+    }
+    await save();
+  };
+
+  const confirmLink = () => {
+    const target = linkTarget;
+    if (!target) return;
+    void save(target._id, target.familyName);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="font-serif">
-            {editing ? `Amend — ${editing.name}` : "A New Entry"}
-          </DialogTitle>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-serif">
+              {editing ? `Amend — ${editing.name}` : "A New Entry"}
+            </DialogTitle>
+          </DialogHeader>
 
-        <div className="grid gap-4 py-2">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <Label htmlFor="person-name" className="label-archival text-muted-foreground">
-                Full Name
-              </Label>
-              <Input
-                id="person-name"
-                value={form.name}
-                onChange={(e) => set({ name: e.target.value })}
-                placeholder="e.g. Edmund Whitmore"
-                className="mt-1.5 bg-background/60 font-serif"
-              />
-              {existingMatch && (
-                // One entry per person: a second copy would never join the first.
-                <p className="mt-1.5 text-[11px] italic leading-snug text-muted-foreground">
-                  <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
-                    Exists
-                  </span>
-                  {existingMatch.familyName
-                    ? `${existingMatch.name} is already recorded in ${existingMatch.familyName}. Link to that entry instead of adding a second one: pick them as a parent or partner here, or amend their entry there and pick their parents from this register.`
-                    : `${existingMatch.name} is already in this register.`}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <Label className="label-archival text-muted-foreground">Sex</Label>
-              <Select
-                value={form.sex}
-                onValueChange={(v) => set({ sex: v })}
-              >
-                <SelectTrigger className="mt-1.5">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE}>Unrecorded</SelectItem>
-                  <SelectItem value="male">Male</SelectItem>
-                  <SelectItem value="female">Female</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="birth-year" className="label-archival text-muted-foreground">
-                  Born
+          <div className="grid gap-4 py-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Label
+                  htmlFor="person-name"
+                  className="label-archival text-muted-foreground"
+                >
+                  Full Name
                 </Label>
                 <Input
-                  id="birth-year"
-                  inputMode="numeric"
-                  value={form.birthYear}
-                  onChange={(e) => set({ birthYear: e.target.value })}
-                  placeholder="1889"
-                  className="mt-1.5 bg-background/60 tabular-nums"
+                  id="person-name"
+                  value={form.name}
+                  onChange={(e) => set({ name: e.target.value })}
+                  placeholder="e.g. Edmund Whitmore"
+                  className="mt-1.5 bg-background/60 font-serif"
                 />
+                {existingMatch && (
+                  <p className="mt-1.5 text-[11px] italic leading-snug text-muted-foreground">
+                    <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
+                      Exists
+                    </span>
+                    {existingMatch.name} is already in this register. Adding a
+                    second copy would never join the first.
+                  </p>
+                )}
+                {otherMatch && (
+                  <p className="mt-1.5 text-[11px] italic leading-snug text-muted-foreground">
+                    <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
+                      Elsewhere
+                    </span>
+                    {otherMatch.name} is already recorded in{" "}
+                    {otherMatch.familyName || "another register"}. Adding this
+                    entry links the two registers — you will confirm before
+                    saving.
+                  </p>
+                )}
               </div>
+
               <div>
-                <Label htmlFor="death-year" className="label-archival text-muted-foreground">
-                  Died
+                <Label className="label-archival text-muted-foreground">
+                  Sex
                 </Label>
-                {showDied ? (
+                <Select value={form.sex} onValueChange={(v) => set({ sex: v })}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>Unrecorded</SelectItem>
+                    <SelectItem value="male">Male</SelectItem>
+                    <SelectItem value="female">Female</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label
+                    htmlFor="birth-year"
+                    className="label-archival text-muted-foreground"
+                  >
+                    Born
+                  </Label>
                   <Input
-                    id="death-year"
+                    id="birth-year"
                     inputMode="numeric"
-                    value={form.deathYear}
-                    onChange={(e) => set({ deathYear: e.target.value })}
-                    placeholder="1924"
+                    value={form.birthYear}
+                    onChange={(e) => set({ birthYear: e.target.value })}
+                    placeholder="1889"
                     className="mt-1.5 bg-background/60 tabular-nums"
                   />
-                ) : (
-                  <label
-                    htmlFor="died-toggle"
-                    className="mt-1.5 flex h-9 cursor-pointer items-center gap-2 rounded-sm border border-dashed border-border bg-background/40 px-3"
+                </div>
+                <div>
+                  <Label
+                    htmlFor="death-year"
+                    className="label-archival text-muted-foreground"
                   >
-                    <Checkbox
-                      id="died-toggle"
-                      checked={false}
-                      onCheckedChange={(v) => setShowDied(v === true)}
+                    Died
+                  </Label>
+                  {showDied ? (
+                    <Input
+                      id="death-year"
+                      inputMode="numeric"
+                      value={form.deathYear}
+                      onChange={(e) => set({ deathYear: e.target.value })}
+                      placeholder="1924"
+                      className="mt-1.5 bg-background/60 tabular-nums"
                     />
-                  </label>
-                )}
+                  ) : (
+                    <label
+                      htmlFor="died-toggle"
+                      className="mt-1.5 flex h-9 cursor-pointer items-center gap-2 rounded-sm border border-dashed border-border bg-background/40 px-3"
+                    >
+                      <Checkbox
+                        id="died-toggle"
+                        checked={false}
+                        onCheckedChange={(v) => setShowDied(v === true)}
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <SearchField
-              label="Father"
-              value={form.fatherId}
-              options={parentPicks("female", form.fatherId)}
-              onChange={(v) => pickParent("fatherId", "motherId", v)}
-            />
-            <SearchField
-              label="Mother"
-              value={form.motherId}
-              options={parentPicks("male", form.motherId)}
-              onChange={(v) => pickParent("motherId", "fatherId", v)}
-            />
-          </div>
-          <SearchField
-            label="Partner"
-            value={form.partnerId}
-            options={partnerPicks}
-            onChange={(v) => set({ partnerId: v })}
-          />
-
-          <div>
-            <Label className="label-archival text-muted-foreground">
-              Photograph
-            </Label>
-            {cropSrc ? (
-              <div className="mt-1.5 space-y-3">
-                <div className="relative h-64 w-full overflow-hidden rounded-sm bg-muted">
-                  <Cropper
-                    image={cropSrc}
-                    crop={crop}
-                    zoom={zoom}
-                    aspect={1}
-                    maxZoom={8}
-                    showGrid={false}
-                    onCropChange={setCrop}
-                    onZoomChange={setZoom}
-                    onCropComplete={(_, px) => setCropArea(px)}
-                    classes={{
-                      // The circle inside the square: what the tree shows.
-                      cropAreaClassName:
-                        "after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:border-2 after:border-white/90 after:content-['']",
-                    }}
-                  />
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={8}
-                  step={0.01}
-                  value={zoom}
-                  onChange={(e) => setZoom(Number(e.target.value))}
-                  aria-label="Zoom photograph"
-                  className="w-full accent-primary"
-                />
-                <p className="text-xs italic text-muted-foreground">
-                  Drag to move, scroll or pinch to zoom. The circle shows what the tree will display.
-                </p>
-                <div className="flex justify-end gap-2">
-                  <Button type="button" variant="ghost" size="sm" onClick={closeCrop}>
-                    Cancel
-                  </Button>
-                  <Button type="button" size="sm" disabled={!cropArea || uploading} onClick={confirmCrop} className="gap-2">
-                    {uploading && <Loader2 className="size-3.5 animate-spin" />}
-                    Use this framing
-                  </Button>
-                </div>
-              </div>
-            ) : (
-            <div className="mt-1.5 flex flex-wrap items-center gap-3">
-              {previewUrl ? (
-                <img
-                  src={previewUrl}
-                  alt=""
-                  className="size-12 rounded-full border border-border object-cover"
-                />
-              ) : (
-                <div className="flex size-12 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
-                  <ImagePlus className="size-4" />
-                </div>
-              )}
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleFile(e.target.files?.[0])}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <SearchField
+                label="Father"
+                value={form.fatherId}
+                options={parentPicks("female", form.fatherId)}
+                onChange={(v) => pickParent("fatherId", "motherId", v)}
               />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={uploading}
-                onClick={() => fileRef.current?.click()}
-                className="gap-2"
-              >
-                {uploading ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <ImagePlus className="size-3.5" />
-                )}
-                {previewUrl ? "Replace" : "Add photo"}
-              </Button>
-              {previewUrl && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={removePhoto}
-                  className="gap-2 text-muted-foreground hover:text-destructive"
-                >
-                  <Trash2 className="size-3.5" /> Remove
-                </Button>
+              <SearchField
+                label="Mother"
+                value={form.motherId}
+                options={parentPicks("male", form.motherId)}
+                onChange={(v) => pickParent("motherId", "fatherId", v)}
+              />
+            </div>
+            <SearchField
+              label="Partner"
+              value={form.partnerId}
+              options={partnerPicks}
+              onChange={(v) => set({ partnerId: v })}
+            />
+
+            <div>
+              <Label className="label-archival text-muted-foreground">
+                Photograph
+              </Label>
+              {cropSrc ? (
+                <div className="mt-1.5 space-y-3">
+                  <div className="relative h-64 w-full overflow-hidden rounded-sm bg-muted">
+                    <Cropper
+                      image={cropSrc}
+                      crop={crop}
+                      zoom={zoom}
+                      aspect={1}
+                      maxZoom={8}
+                      showGrid={false}
+                      onCropChange={setCrop}
+                      onZoomChange={setZoom}
+                      onCropComplete={(_, px) => setCropArea(px)}
+                      classes={{
+                        // The circle inside the square: what the tree shows.
+                        cropAreaClassName:
+                          "after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:border-2 after:border-white/90 after:content-['']",
+                      }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={8}
+                    step={0.01}
+                    value={zoom}
+                    onChange={(e) => setZoom(Number(e.target.value))}
+                    aria-label="Zoom photograph"
+                    className="w-full accent-primary"
+                  />
+                  <p className="text-xs italic text-muted-foreground">
+                    Drag to move, scroll or pinch to zoom. The circle shows what
+                    the tree will display.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={closeCrop}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!cropArea || uploading}
+                      onClick={confirmCrop}
+                      className="gap-2"
+                    >
+                      {uploading && (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      )}
+                      Use this framing
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                  {previewUrl ? (
+                    <img
+                      src={previewUrl}
+                      alt=""
+                      className="size-12 rounded-full border border-border object-cover"
+                    />
+                  ) : (
+                    <div className="flex size-12 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground">
+                      <ImagePlus className="size-4" />
+                    </div>
+                  )}
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleFile(e.target.files?.[0])}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={uploading}
+                    onClick={() => fileRef.current?.click()}
+                    className="gap-2"
+                  >
+                    {uploading ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <ImagePlus className="size-3.5" />
+                    )}
+                    {previewUrl ? "Replace" : "Add photo"}
+                  </Button>
+                  {previewUrl && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={removePhoto}
+                      className="gap-2 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="size-3.5" /> Remove
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-            )}
+
+            <p className="text-xs italic leading-relaxed text-muted-foreground">
+              Children who share a father or mother are gathered as siblings
+              automatically. Partners are joined with a single bond.
+            </p>
           </div>
 
-          <p className="text-xs italic leading-relaxed text-muted-foreground">
-            Children who share a father or mother are gathered as siblings
-            automatically. Partners are joined with a single bond.
-          </p>
-        </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={submit}
+              disabled={busy}
+              className="label-archival gap-2"
+            >
+              {busy && <Loader2 className="size-3.5 animate-spin" />}
+              {editing ? "Amend Entry" : "Add Entry"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={busy} className="label-archival gap-2">
-            {busy && <Loader2 className="size-3.5 animate-spin" />}
-            {editing ? "Amend Entry" : "Add Entry"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <AlertDialog
+        open={linkTarget != null}
+        onOpenChange={(o) => {
+          if (!o) setLinkTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-serif">
+              Link this register?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {linkTarget && (
+                <>
+                  “{linkTarget.name}” is already recorded in{" "}
+                  {linkTarget.familyName || "another register"}. Adding this
+                  entry will link this register to{" "}
+                  {linkTarget.familyName || "that register"}. The existing
+                  record and its marriages stay untouched.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLink}>
+              Link and add
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

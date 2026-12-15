@@ -4,43 +4,38 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { Id } from "./_generated/dataModel";
 import { withPhoto } from "./people";
 
-/** Case-insensitive name lookup across every register the user owns. Used by
- *  the entry dialog so a new name auto-fills with an existing person's data. */
+/** Case-insensitive name lookup across every register. Used by the entry
+ *  dialog: a name already recorded elsewhere links the two trees. */
 export const lookupByName = query({
   args: { name: v.string() },
   handler: async (ctx, { name }) => {
     const q = name.trim().toLowerCase();
-    if (!q) return null;
+    if (!q) return [];
     const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-    const families = await ctx.db
-      .query("families")
-      .withIndex("by_creator", (f) => f.eq("createdBy", userId))
-      .collect();
-    for (const family of families) {
-      const members = await ctx.db
-        .query("people")
-        .withIndex("by_family", (m) => m.eq("familyId", family._id))
-        .collect();
-      for (const m of members) {
-        if (m.name.toLowerCase() === q) {
-          return {
-            _id: m._id,
-            name: m.name,
-            familyId: m.familyId,
-            familyName: family.name,
-            familySlug: family.slug,
-            sex: m.sex,
-            birthYear: m.birthYear,
-            deathYear: m.deathYear,
-            fatherId: m.fatherId,
-            motherId: m.motherId,
-            partnerId: m.partnerId,
-          };
-        }
+    if (!userId) return [];
+    // shortcut: scans every person; add a normalized-name index past a few
+    // thousand rows.
+    const people = await ctx.db.query("people").collect();
+    const families = new Map<Id<"families">, string>();
+    const matches = [];
+    for (const p of people) {
+      if (p.name.toLowerCase() !== q) continue;
+      if (!families.has(p.familyId)) {
+        const family = await ctx.db.get(p.familyId);
+        families.set(p.familyId, family?.name ?? "");
       }
+      matches.push({
+        _id: p._id,
+        name: p.name,
+        familyId: p.familyId,
+        familyName: families.get(p.familyId)!,
+        sex: p.sex,
+        birthYear: p.birthYear,
+        deathYear: p.deathYear,
+        partnerId: p.partnerId,
+      });
     }
-    return null;
+    return matches.slice(0, 20);
   },
 });
 
@@ -99,7 +94,7 @@ export const ancestorsOf = query({
       const node: any = await ctx.db.get(cur);
       if (!node || node.familyId !== familyId) break;
       ids.unshift(node._id);
-      cur = (node.fatherId ?? node.motherId) ?? null;
+      cur = node.fatherId ?? node.motherId ?? null;
     }
 
     if (ids.length === 0) return [];
@@ -148,9 +143,10 @@ export const allFamilyMembers = query({
       .query("people")
       .withIndex("by_family", (q) => q.eq("familyId", familyId))
       .collect();
-    const sorted = members.sort((a: any, b: any) =>
-      (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
-      a.name.localeCompare(b.name),
+    const sorted = members.sort(
+      (a: any, b: any) =>
+        (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
+        a.name.localeCompare(b.name),
     );
     return sorted.map(pv);
   },
@@ -166,12 +162,19 @@ export const linked = query({
     // shortcut: reads every person — fine to a few thousand; past that, walk
     // father/mother indexes register by register instead.
     const everyone = await ctx.db.query("people").collect();
-    const registerOf = new Map(everyone.map((p) => [p._id as string, p.familyId]));
+    const registerOf = new Map(
+      everyone.map((p) => [p._id as string, p.familyId]),
+    );
     const joined = new Map<Id<"families">, Set<Id<"families">>>();
     const join = (a: Id<"families">, b: Id<"families">) =>
       joined.set(a, (joined.get(a) ?? new Set()).add(b));
     for (const p of everyone) {
-      for (const id of [p.fatherId, p.motherId, p.partnerId]) {
+      for (const id of [
+        p.fatherId,
+        p.motherId,
+        p.partnerId,
+        p.linkedPersonId,
+      ]) {
         const other = id && registerOf.get(id);
         if (!other || other === p.familyId) continue;
         join(p.familyId, other);
@@ -179,14 +182,17 @@ export const linked = query({
       }
     }
     const reach = new Set([familyId]);
-    for (const id of reach) for (const next of joined.get(id) ?? []) reach.add(next);
+    for (const id of reach)
+      for (const next of joined.get(id) ?? []) reach.add(next);
     const families = [];
     for (const id of reach) {
       const f = await ctx.db.get(id);
       if (f) families.push({ _id: f._id, name: f.name, slug: f.slug });
     }
     const people = await Promise.all(
-      everyone.filter((p) => reach.has(p.familyId)).map((p) => withPhoto(ctx, p)),
+      everyone
+        .filter((p) => reach.has(p.familyId))
+        .map((p) => withPhoto(ctx, p)),
     );
     return { families, people };
   },
@@ -251,7 +257,9 @@ async function findParents(
     const p = await ctx.db.get(id);
     if (p) out.push(pv(p));
   }
-  return out.sort((a: any, b: any) => (a.birthYear ?? 9999) - (b.birthYear ?? 9999));
+  return out.sort(
+    (a: any, b: any) => (a.birthYear ?? 9999) - (b.birthYear ?? 9999),
+  );
 }
 
 async function findChildren(
