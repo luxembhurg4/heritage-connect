@@ -118,6 +118,7 @@ export default function Dashboard() {
   const families = useQuery(api.families.list);
   const access = useQuery(api.users.access);
   const [selectedId, setSelectedId] = useState<Id<"families"> | null>(null);
+  const [creating, setCreating] = useState(false);
 
   // Keep selection valid if the list changes (e.g. deletion).
   useEffect(() => {
@@ -206,24 +207,46 @@ export default function Dashboard() {
             <div className="grid gap-8 lg:grid-cols-12">
               {/* Left: registers */}
               <section className="lg:col-span-5">
-                <NewRegisterForm onCreated={(id) => setSelectedId(id)} />
-                <div className="mt-6 space-y-3">
-                  {families.length === 0 ? (
-                    <p className="rounded-sm border border-dashed border-border p-6 text-center text-sm italic text-muted-foreground">
-                      No registers yet. Open your first above.
-                    </p>
-                  ) : (
-                    families.map((family) => (
-                      <RegisterRow
-                        key={family._id}
-                        family={family}
-                        active={family._id === selectedId}
-                        canEdit={family.createdBy === user?._id}
-                        onSelect={() => setSelectedId(family._id)}
-                      />
-                    ))
-                  )}
+                <div className="flex items-center justify-between gap-3">
+                  <p className="label-archival text-muted-foreground">
+                    Registers
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => setCreating(true)}
+                  >
+                    <Plus className="size-3.5" /> New register
+                  </Button>
                 </div>
+                {families.length === 0 ? (
+                  <p className="mt-3 rounded-sm border border-dashed border-border p-6 text-center text-sm italic text-muted-foreground">
+                    No registers yet. Open your first one above.
+                  </p>
+                ) : (
+                  <div className="mt-3">
+                    <RegisterPicker
+                      families={families}
+                      selectedId={selectedId}
+                      userId={user?._id}
+                      onSelect={setSelectedId}
+                    />
+                  </div>
+                )}
+                <Dialog open={creating} onOpenChange={setCreating}>
+                  <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                      <DialogTitle>Found a New Register</DialogTitle>
+                    </DialogHeader>
+                    <NewRegisterForm
+                      onCreated={(id) => {
+                        setCreating(false);
+                        setSelectedId(id);
+                      }}
+                    />
+                  </DialogContent>
+                </Dialog>
               </section>
 
               {/* Right: curator panel */}
@@ -372,13 +395,7 @@ function NewRegisterForm({
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className="frame-archive mb-2 rounded-sm bg-card p-5"
-    >
-      <h2 className="mb-4 flex items-center gap-2 font-serif text-lg font-semibold">
-        <Plus className="size-4 text-primary" /> Found a New Register
-      </h2>
+    <form onSubmit={submit}>
       <div className="space-y-3">
         <div>
           <Label
@@ -423,81 +440,95 @@ function NewRegisterForm({
   );
 }
 
-function RegisterRow({
-  family,
-  active,
-  canEdit,
+function RegisterPicker({
+  families,
+  selectedId,
+  userId,
   onSelect,
 }: {
-  family: FamilyDoc;
-  active: boolean;
-  canEdit: boolean;
-  onSelect: () => void;
+  families: (FamilyDoc & { memberCount: number })[];
+  selectedId: Id<"families"> | null;
+  userId?: Id<"users">;
+  onSelect: (id: Id<"families">) => void;
 }) {
   const removeFamily = useMutation(api.families.remove);
   const [confirming, setConfirming] = useState(false);
+  const selected = families.find((f) => f._id === selectedId);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(e) => e.key === "Enter" && onSelect()}
-      className={`cursor-pointer rounded-sm border bg-card p-4 transition-all hover:border-primary/40 ${
-        active ? "border-primary ring-1 ring-primary/40" : "border-border"
-      }`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="truncate font-serif text-base font-semibold">
-            {family.name}
-          </h3>
-          <p className="truncate text-xs italic text-muted-foreground">
-            /{family.slug}
-          </p>
-        </div>
+    <div className="flex items-center gap-2">
+      <Select
+        value={selectedId ?? undefined}
+        onValueChange={(v) => onSelect(v as Id<"families">)}
+      >
+        <SelectTrigger className="h-auto w-full min-w-0 flex-1 whitespace-normal bg-card px-4 py-3 text-left">
+          {selected ? (
+            <span className="min-w-0">
+              <span className="block truncate font-serif text-base font-semibold">
+                {selected.name}
+              </span>
+              <span className="block truncate text-xs italic text-muted-foreground">
+                /{selected.slug} · {selected.memberCount}{" "}
+                {selected.memberCount === 1 ? "entry" : "entries"}
+              </span>
+            </span>
+          ) : (
+            <span className="text-sm italic text-muted-foreground">
+              Choose a register…
+            </span>
+          )}
+        </SelectTrigger>
+        <SelectContent>
+          {families.map((f) => (
+            <SelectItem key={f._id} value={f._id}>
+              {f.name} · /{f.slug} · {f.memberCount}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      {selected?.createdBy === userId && (
         <button
           type="button"
           title="Dissolve this register"
-          onClick={(e) => {
-            e.stopPropagation();
-            setConfirming(true);
-          }}
-          className={`rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive ${canEdit ? "" : "invisible"}`}
+          onClick={() => setConfirming(true)}
+          className="rounded-sm p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
         >
           <Trash2 className="size-4" />
         </button>
-      </div>
+      )}
 
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Dissolve “{family.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Every entry within it will be struck from the record. This cannot
-              be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={async () => {
-                try {
-                  await removeFamily({ familyId: family._id });
-                  toast.success("The register has been dissolved.");
-                } catch (err) {
-                  toast.error(
-                    err instanceof Error ? err.message : "Could not delete.",
-                  );
-                }
-              }}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
-              Dissolve
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {selected && (
+        <AlertDialog open={confirming} onOpenChange={setConfirming}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Dissolve “{selected.name}”?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Every entry within it will be struck from the record. This
+                cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep it</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={async () => {
+                  try {
+                    await removeFamily({ familyId: selected._id });
+                    toast.success("The register has been dissolved.");
+                  } catch (err) {
+                    toast.error(
+                      err instanceof Error ? err.message : "Could not delete.",
+                    );
+                  }
+                }}
+                className="bg-destructive text-white hover:bg-destructive/90"
+              >
+                Dissolve
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </div>
   );
 }
