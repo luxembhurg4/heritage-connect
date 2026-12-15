@@ -34,7 +34,6 @@ export type Person = {
 export type PersonNodeData = {
   person: Person;
   focused: boolean;
-  badge?: string;
   // Sibling boxes are nodes stacked as one box: this is the row's place in
   // it (unset for a card on its own).
   part?: "top" | "middle" | "bottom";
@@ -326,13 +325,6 @@ export function buildLayout(
       data: {
         person: p,
         focused: p._id === focusId,
-        // Named where the line enters another register, not on every card of
-        // it (nor twice on a couple from there).
-        badge:
-          badge.get(p._id) ===
-          badge.get((rides(p) ? partner(p) : attach(p))?._id ?? "")
-            ? undefined
-            : badge.get(p._id),
         part: part.get(p._id),
         spouse: card && p !== lead,
         hidden: host === p && folded(lead) ? hidden(lead) : 0,

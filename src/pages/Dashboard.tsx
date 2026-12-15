@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import Cropper, { type Area } from "react-easy-crop";
 import {
   BookOpen,
+  ChevronDown,
   ImagePlus,
   Loader2,
   LogOut,
@@ -452,40 +453,82 @@ function RegisterPicker({
   onSelect: (id: Id<"families">) => void;
 }) {
   const removeFamily = useMutation(api.families.remove);
+  const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const selected = families.find((f) => f._id === selectedId);
 
+  // Close the list on a click elsewhere or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
   return (
-    <div className="flex items-center gap-2">
-      <Select
-        value={selectedId ?? undefined}
-        onValueChange={(v) => onSelect(v as Id<"families">)}
+    <div ref={box} className="relative flex items-start gap-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-input bg-card px-4 py-3 text-left shadow-xs transition-[color,box-shadow] outline-none hover:border-primary/40 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
-        <SelectTrigger className="h-auto w-full min-w-0 flex-1 whitespace-normal bg-card px-4 py-3 text-left">
-          {selected ? (
-            <span className="min-w-0">
-              <span className="block truncate font-serif text-base font-semibold">
-                {selected.name}
-              </span>
-              <span className="block truncate text-xs italic text-muted-foreground">
-                /{selected.slug} · {selected.memberCount}{" "}
-                {selected.memberCount === 1 ? "entry" : "entries"}
-              </span>
+        {selected ? (
+          <span className="min-w-0">
+            <span className="block truncate font-serif text-base font-semibold">
+              {selected.name}
             </span>
-          ) : (
-            <span className="text-sm italic text-muted-foreground">
-              Choose a register…
+            <span className="block truncate text-xs italic text-muted-foreground">
+              /{selected.slug} · {selected.memberCount}{" "}
+              {selected.memberCount === 1 ? "entry" : "entries"}
             </span>
-          )}
-        </SelectTrigger>
-        <SelectContent>
+          </span>
+        ) : (
+          <span className="text-sm italic text-muted-foreground">
+            Choose a register…
+          </span>
+        )}
+        <ChevronDown
+          className={`size-4 shrink-0 opacity-50 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Registers"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+        >
           {families.map((f) => (
-            <SelectItem key={f._id} value={f._id}>
-              {f.name} · /{f.slug} · {f.memberCount}
-            </SelectItem>
+            <li key={f._id} role="option" aria-selected={f._id === selectedId}>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(f._id);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-3 rounded-sm px-3 py-2 text-left text-sm hover:bg-accent ${
+                  f._id === selectedId ? "bg-accent/60" : ""
+                }`}
+              >
+                <span className="min-w-0 truncate font-serif">{f.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  /{f.slug} · {f.memberCount}
+                </span>
+              </button>
+            </li>
           ))}
-        </SelectContent>
-      </Select>
+        </ul>
+      )}
 
       {selected?.createdBy === userId && (
         <button

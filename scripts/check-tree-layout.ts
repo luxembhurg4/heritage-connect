@@ -130,7 +130,6 @@ const out = layout(
   ],
   { badges: new Map([["remote", "❦ Mellomida"]]) },
 );
-assert.equal(out.node("remote")?.data.badge, "❦ Mellomida");
 assert.equal(out.at("remote").y, out.at("x").y);
 assert.ok(out.at("remote").x > out.at("x").x, "local partner leads");
 assert.ok(out.edges.some((e) => e.source === "x" && e.target === "remote"));
@@ -160,10 +159,7 @@ const main = layout(mainPeople, { badges: away, generations: 5 });
 assert.ok(main.node("eng") && !main.node("kid"), "a branch recorded elsewhere stays folded");
 assert.equal(main.node("hus")!.data.hidden, 2, "...saying how many wait there");
 assert.equal(main.total, 2, "the stepper counts this register's generations");
-assert.equal(main.node("eng")!.data.badge, "❦ Mellomida", "the register is named where the line enters it");
-assert.equal(main.node("hus")!.data.badge, undefined, "...once per couple");
 const branch = layout(mainPeople, { badges: away, opened: new Set(["eng"]) });
 assert.ok(branch.node("gkid"), "clicking her opens the whole branch");
-assert.equal(branch.node("kid")!.data.badge, undefined, "...without naming the register on every card");
 
 console.log("tree layout: ok");

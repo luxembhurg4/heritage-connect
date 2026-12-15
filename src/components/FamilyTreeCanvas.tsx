@@ -325,7 +325,7 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, badge, part, spouse, hidden } = data;
+  const { person, focused, part, spouse, hidden } = data;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -400,15 +400,9 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         >
           {person.name}
         </div>
-        {(years || badge) && (
+        {years && (
           <div className="truncate text-[11px] italic leading-tight text-muted-foreground">
             {years}
-            {badge && (
-              <span className="not-italic text-[9px] tracking-widest text-primary">
-                {years && " · "}
-                {badge}
-              </span>
-            )}
           </div>
         )}
       </div>
