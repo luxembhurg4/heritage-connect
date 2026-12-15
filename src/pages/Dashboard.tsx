@@ -1054,6 +1054,7 @@ function PersonDialog({
       onOpenChange(false);
     } catch (err) {
       setClosing(false);
+      setAsked(null);
       toast.error(
         err instanceof Error ? err.message : "Could not add to the register.",
       );
