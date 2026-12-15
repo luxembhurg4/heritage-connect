@@ -4,8 +4,9 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { Id } from "./_generated/dataModel";
 import { withPhoto } from "./people";
 
-/** Case-insensitive name lookup across every register. Used by the entry
- *  dialog: a name already recorded elsewhere links the two trees. */
+/** Case-insensitive name search across every register. Used by the entry
+ *  dialog: matching names suggest themselves, and a name recorded elsewhere
+ *  links the two trees. */
 export const lookupByName = query({
   args: { name: v.string() },
   handler: async (ctx, { name }) => {
@@ -19,7 +20,7 @@ export const lookupByName = query({
     const families = new Map<Id<"families">, string>();
     const matches = [];
     for (const p of people) {
-      if (p.name.toLowerCase() !== q) continue;
+      if (!p.name.toLowerCase().includes(q)) continue;
       if (!families.has(p.familyId)) {
         const family = await ctx.db.get(p.familyId);
         families.set(p.familyId, family?.name ?? "");

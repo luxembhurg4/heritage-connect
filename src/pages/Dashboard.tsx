@@ -764,6 +764,7 @@ function PersonDialog({
   const [prefillKey, setPrefillKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [linkTarget, setLinkTarget] = useState<NameMatch | null>(null);
+  const [nameOpen, setNameOpen] = useState(false);
   const [imageStorageId, setImageStorageId] = useState<Id<"_storage"> | null>(
     null,
   );
@@ -807,6 +808,19 @@ function PersonDialog({
       ) ?? null
     );
   }, [needle, lookup, familyId, editing]);
+  // Names on file that contain what is typed: the field doubles as a search bar.
+  const suggestions = useMemo<NameMatch[]>(() => {
+    const q = form.name.trim().toLowerCase();
+    if (q.length < 2) return [];
+    return [...(lookup ?? [])]
+      .filter((m) => m._id !== editing?._id && m.name.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          Number(a.familyId !== familyId) - Number(b.familyId !== familyId) ||
+          a.name.localeCompare(b.name),
+      )
+      .slice(0, 6);
+  }, [lookup, form.name, editing, familyId]);
 
   // Re-seed the form whenever the dialog opens for a different target.
   const targetKey = editing ? `edit:${editing._id}` : "create";
@@ -830,6 +844,7 @@ function PersonDialog({
     setShowDied(editing?.deathYear != null);
     setCropSrc(null);
     setLinkTarget(null);
+    setNameOpen(false);
   }
   if (!open && prefillKey !== null) {
     setPrefillKey(null);
@@ -972,6 +987,11 @@ function PersonDialog({
   const set = (patch: Partial<PersonFormState>) =>
     setForm((prev) => ({ ...prev, ...patch }));
 
+  const pickSuggestion = (m: NameMatch) => {
+    set({ name: m.name });
+    setNameOpen(false);
+  };
+
   const save = async (
     linkedPersonId?: Id<"people">,
     linkedFamilyName?: string,
@@ -1058,13 +1078,66 @@ function PersonDialog({
                 >
                   Full Name
                 </Label>
-                <Input
-                  id="person-name"
-                  value={form.name}
-                  onChange={(e) => set({ name: e.target.value })}
-                  placeholder="e.g. Edmund Whitmore"
-                  className="mt-1.5 bg-background/60 font-serif"
-                />
+                <div
+                  className="relative"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setNameOpen(false);
+                    }
+                  }}
+                >
+                  <Input
+                    id="person-name"
+                    value={form.name}
+                    onChange={(e) => {
+                      set({ name: e.target.value });
+                      setNameOpen(true);
+                    }}
+                    onFocus={() => setNameOpen(true)}
+                    placeholder="e.g. Edmund Whitmore"
+                    autoComplete="off"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={nameOpen && suggestions.length > 0}
+                    aria-controls="name-suggestions"
+                    className="mt-1.5 bg-background/60 font-serif"
+                  />
+                  {nameOpen && suggestions.length > 0 && (
+                    <div
+                      id="name-suggestions"
+                      role="listbox"
+                      aria-label="Names already on file"
+                      // Keeps the input focused so a click lands before blur.
+                      onMouseDown={(e) => e.preventDefault()}
+                      className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-auto rounded-sm border border-border bg-popover p-1 shadow-md"
+                    >
+                      {suggestions.map((m) => (
+                        <button
+                          key={m._id}
+                          type="button"
+                          role="option"
+                          aria-selected={false}
+                          onClick={() => pickSuggestion(m)}
+                          className="flex w-full items-baseline gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent/10 focus:bg-accent/10 focus:outline-none"
+                        >
+                          <span className="min-w-0 truncate font-serif text-[13px]">
+                            {m.name}
+                            {m.birthYear && (
+                              <span className="ml-1 text-[11px] text-muted-foreground">
+                                b. {m.birthYear}
+                              </span>
+                            )}
+                          </span>
+                          <span className="ml-auto shrink-0 text-[9px] tracking-wider text-muted-foreground uppercase">
+                            {m.familyId === familyId
+                              ? "This register"
+                              : m.familyName}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 {existingMatch && (
                   <p className="mt-1.5 text-[11px] italic leading-snug text-muted-foreground">
                     <span className="mr-1.5 inline-flex rounded-full bg-accent/10 px-1.5 py-0.5 text-[9px] font-semibold not-italic tracking-wider uppercase text-accent-foreground">
