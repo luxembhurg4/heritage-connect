@@ -600,6 +600,43 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
 
   const nameOf = (id?: Id<"people">) => byId.get(id!)?.name ?? "—";
 
+  const memberIds = useMemo(
+    () => new Set((people ?? []).map((p) => p._id)),
+    [people],
+  );
+  // Children of this register's members who are recorded in another register:
+  // shown here too (the tree shows them), but they cannot be struck from a
+  // register they are not on.
+  const childrenElsewhere = useMemo(
+    () =>
+      [...(everyone ?? [])]
+        .filter(
+          (p) =>
+            !memberIds.has(p._id) &&
+            ((p.fatherId != null && memberIds.has(p.fatherId)) ||
+              (p.motherId != null && memberIds.has(p.motherId))),
+        )
+        .sort(
+          (a, b) =>
+            (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
+            a.name.localeCompare(b.name),
+        ),
+    [everyone, memberIds],
+  );
+  const rows = [
+    ...[...(people ?? [])]
+      .sort(
+        (a, b) =>
+          (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
+          a.name.localeCompare(b.name),
+      )
+      .map((person) => ({ person, elsewhere: null as string | null })),
+    ...childrenElsewhere.map((person) => ({
+      person,
+      elsewhere: person.familyName,
+    })),
+  ];
+
   return (
     <div className="frame-archive rounded-sm bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 p-5">
@@ -607,6 +644,10 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
           <h2 className="font-serif text-xl font-semibold">{family.name}</h2>
           <p className="text-xs italic text-muted-foreground">
             {people?.length ?? 0} entries in the ledger
+            {childrenElsewhere.length > 0 &&
+              ` · ${childrenElsewhere.length} ${
+                childrenElsewhere.length === 1 ? "child" : "children"
+              } from other registers`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -682,13 +723,7 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
               </tr>
             </thead>
             <tbody>
-              {[...people]
-                .sort(
-                  (a, b) =>
-                    (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
-                    a.name.localeCompare(b.name),
-                )
-                .map((person) => (
+              {rows.map(({ person, elsewhere }) => (
                   <tr
                     key={person._id}
                     className="border-b border-border/40 last:border-0 hover:bg-secondary/40"
@@ -736,14 +771,23 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
                       >
                         <Pencil className="size-3.5" />
                       </button>
-                      <button
-                        type="button"
-                        title="Strike entry"
-                        onClick={() => setPendingDelete(person)}
-                        className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </button>
+                      {elsewhere ? (
+                        <span
+                          title={`Registered in ${elsewhere}`}
+                          className="px-1.5 text-[10px] italic text-muted-foreground"
+                        >
+                          {elsewhere}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Strike entry"
+                          onClick={() => setPendingDelete(person)}
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
