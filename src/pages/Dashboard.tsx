@@ -609,33 +609,29 @@ function CuratorPanel({ family }: { family: FamilyDoc }) {
   // register they are not on.
   const childrenElsewhere = useMemo(
     () =>
-      [...(everyone ?? [])]
-        .filter(
-          (p) =>
-            !memberIds.has(p._id) &&
-            ((p.fatherId != null && memberIds.has(p.fatherId)) ||
-              (p.motherId != null && memberIds.has(p.motherId))),
-        )
-        .sort(
-          (a, b) =>
-            (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
-            a.name.localeCompare(b.name),
-        ),
+      (everyone ?? []).filter(
+        (p) =>
+          !memberIds.has(p._id) &&
+          ((p.fatherId != null && memberIds.has(p.fatherId)) ||
+            (p.motherId != null && memberIds.has(p.motherId))),
+      ),
     [everyone, memberIds],
   );
+  // One list, oldest first, whatever register each person is recorded in.
   const rows = [
-    ...[...(people ?? [])]
-      .sort(
-        (a, b) =>
-          (a.birthYear ?? 9999) - (b.birthYear ?? 9999) ||
-          a.name.localeCompare(b.name),
-      )
-      .map((person) => ({ person, elsewhere: null as string | null })),
+    ...(people ?? []).map((person) => ({
+      person,
+      elsewhere: null as string | null,
+    })),
     ...childrenElsewhere.map((person) => ({
       person,
       elsewhere: person.familyName,
     })),
-  ];
+  ].sort(
+    (a, b) =>
+      (a.person.birthYear ?? 9999) - (b.person.birthYear ?? 9999) ||
+      a.person.name.localeCompare(b.person.name),
+  );
 
   return (
     <div className="frame-archive rounded-sm bg-card">
