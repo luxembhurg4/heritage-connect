@@ -53,6 +53,8 @@ export function buildLayout(
   generationsShown?: number,
   // People whose whole line below is revealed, whatever the generations shown.
   opened: Set<string> = new Set(),
+  // Wrapped 16:9 tiers instead of one long horizontal row.
+  wrap = false,
 ): { nodes: Node[]; edges: Edge[]; total: number; shown: number } {
   const byId = new Map(all.map((p) => [p._id, p]));
   const kids = new Map<string, Person[]>();
@@ -217,46 +219,9 @@ export function buildLayout(
     }
     return row;
   };
+  const width = new Map<string, number>();
   const slotWidth = (s: Slot) =>
     "branch" in s ? width.get(s.branch._id)! : NODE_WIDTH;
-
-  // Bottom-up widths (growing each generation band to its tallest card or
-  // box as we go), then top-down placement. Children are centred under the point their line
-  // leaves the unit: the union of a side-by-side couple, the bottom card of
-  // a couple, or a single card's middle. reach = unit's extent each side of it.
-  const reach = (lead: Person): [number, number] =>
-    !riderOf(lead)
-      ? [NODE_WIDTH / 2, NODE_WIDTH / 2]
-      : isCard(lead)
-        ? [NODE_WIDTH / 2 + OFFSET, NODE_WIDTH / 2]
-        : [NODE_WIDTH + FOUNDER_GAP / 2, NODE_WIDTH + FOUNDER_GAP / 2];
-  const rowWidth = (ws: number[]) =>
-    ws.length ? ws.reduce((s, w) => s + w, 0) + GAP * (ws.length - 1) : 0;
-  const width = new Map<string, number>();
-  const anchorAt = new Map<string, number>(); // line point, from the block's left
-  const bandHeight = new Map<number, number>();
-  const grow = (g: number, h: number) =>
-    bandHeight.set(g, Math.max(bandHeight.get(g) ?? 0, h));
-  const measure = (lead: Person): number => {
-    const g = gen.get(lead._id)!;
-    grow(g, isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT);
-    const row = childrenOf(lead);
-    for (const s of row)
-      if ("branch" in s) measure(s.branch);
-      else grow(g + 1, s.leaves.length * NODE_HEIGHT);
-    const half = rowWidth(row.map(slotWidth)) / 2;
-    const [l, r] = reach(lead);
-    anchorAt.set(lead._id, Math.max(l, half));
-    width.set(lead._id, Math.max(l, half) + Math.max(r, half));
-    return width.get(lead._id)!;
-  };
-  roots.sort(byAge).forEach(measure);
-  const bandTop = new Map<number, number>();
-  let top = 0;
-  for (const g of [...bandHeight.keys()].sort((a, b) => a - b)) {
-    bandTop.set(g, top);
-    top += bandHeight.get(g)! + LEVEL_GAP;
-  }
 
   const pos = new Map<string, { x: number; y: number }>();
   // Card members (and their union key) → the bottom card, where lines leave.
@@ -265,43 +230,270 @@ export function buildLayout(
   const bottomOf = new Map<string, string>();
   const part = new Map<string, PersonNodeData["part"]>();
   const boxTops: { source: string; top: string }[] = [];
-  const place = (lead: Person, left: number) => {
-    const row = childrenOf(lead);
-    const g = gen.get(lead._id)!;
-    const a = left + anchorAt.get(lead._id)!;
-    const y = bandTop.get(g)!;
-    const rider = riderOf(lead);
-    if (rider && isCard(lead)) {
-      pos.set(lead._id, { x: a - NODE_WIDTH / 2 - OFFSET, y });
-      pos.set(rider._id, { x: a - NODE_WIDTH / 2, y: y + NODE_HEIGHT });
-      for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)])
-        bottomOf.set(id, rider._id);
-    } else if (rider) {
-      pos.set(lead._id, { x: a - NODE_WIDTH - FOUNDER_GAP / 2, y });
-      pos.set(rider._id, { x: a + FOUNDER_GAP / 2, y });
-    } else pos.set(lead._id, { x: a - NODE_WIDTH / 2, y });
-    let cx = a - rowWidth(row.map(slotWidth)) / 2;
-    for (const s of row) {
-      if ("branch" in s) place(s.branch, cx);
-      else {
-        const { source, leaves } = s;
-        boxTops.push({ source, top: leaves[0]._id });
-        leaves.forEach((l, i) => {
-          pos.set(l._id, { x: cx, y: bandTop.get(g + 1)! + i * NODE_HEIGHT });
-          if (leaves.length > 1)
-            part.set(
-              l._id,
-              i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle",
-            );
-        });
-      }
-      cx += slotWidth(s) + GAP;
+  const extraNodes: Node[] = [];
+  const extraEdges: Edge[] = [];
+  const wrappedChildren = new Set<string>();
+  const point = (id: string, x: number, y: number): Node => ({
+    id,
+    type: "union",
+    position: { x, y },
+    data: {},
+    selectable: false,
+    focusable: false,
+  });
+
+  if (!wrap) {
+    // Bottom-up widths (growing each generation band to its tallest card or
+    // box as we go), then top-down placement. Children are centred under the point their line
+    // leaves the unit: the union of a side-by-side couple, the bottom card of
+    // a couple, or a single card's middle. reach = unit's extent each side of it.
+    const reach = (lead: Person): [number, number] =>
+      !riderOf(lead)
+        ? [NODE_WIDTH / 2, NODE_WIDTH / 2]
+        : isCard(lead)
+          ? [NODE_WIDTH / 2 + OFFSET, NODE_WIDTH / 2]
+          : [NODE_WIDTH + FOUNDER_GAP / 2, NODE_WIDTH + FOUNDER_GAP / 2];
+    const rowWidth = (ws: number[]) =>
+      ws.length ? ws.reduce((s, w) => s + w, 0) + GAP * (ws.length - 1) : 0;
+    const anchorAt = new Map<string, number>(); // line point, from the block's left
+    const bandHeight = new Map<number, number>();
+    const grow = (g: number, h: number) =>
+      bandHeight.set(g, Math.max(bandHeight.get(g) ?? 0, h));
+    const measure = (lead: Person): number => {
+      const g = gen.get(lead._id)!;
+      grow(g, isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT);
+      const row = childrenOf(lead);
+      for (const s of row)
+        if ("branch" in s) measure(s.branch);
+        else grow(g + 1, s.leaves.length * NODE_HEIGHT);
+      const half = rowWidth(row.map(slotWidth)) / 2;
+      const [l, r] = reach(lead);
+      anchorAt.set(lead._id, Math.max(l, half));
+      width.set(lead._id, Math.max(l, half) + Math.max(r, half));
+      return width.get(lead._id)!;
+    };
+    roots.sort(byAge).forEach(measure);
+    const bandTop = new Map<number, number>();
+    let top = 0;
+    for (const g of [...bandHeight.keys()].sort((a, b) => a - b)) {
+      bandTop.set(g, top);
+      top += bandHeight.get(g)! + LEVEL_GAP;
     }
-  };
-  let cursor = 0;
-  for (const r of roots) {
-    place(r, cursor);
-    cursor += width.get(r._id)! + GAP + GROUP_GAP;
+    const place = (lead: Person, left: number) => {
+      const row = childrenOf(lead);
+      const g = gen.get(lead._id)!;
+      const a = left + anchorAt.get(lead._id)!;
+      const y = bandTop.get(g)!;
+      const rider = riderOf(lead);
+      if (rider && isCard(lead)) {
+        pos.set(lead._id, { x: a - NODE_WIDTH / 2 - OFFSET, y });
+        pos.set(rider._id, { x: a - NODE_WIDTH / 2, y: y + NODE_HEIGHT });
+        for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)])
+          bottomOf.set(id, rider._id);
+      } else if (rider) {
+        pos.set(lead._id, { x: a - NODE_WIDTH - FOUNDER_GAP / 2, y });
+        pos.set(rider._id, { x: a + FOUNDER_GAP / 2, y });
+      } else pos.set(lead._id, { x: a - NODE_WIDTH / 2, y });
+      let cx = a - rowWidth(row.map(slotWidth)) / 2;
+      for (const s of row) {
+        if ("branch" in s) place(s.branch, cx);
+        else {
+          const { source, leaves } = s;
+          boxTops.push({ source, top: leaves[0]._id });
+          leaves.forEach((l, i) => {
+            pos.set(l._id, { x: cx, y: bandTop.get(g + 1)! + i * NODE_HEIGHT });
+            if (leaves.length > 1)
+              part.set(
+                l._id,
+                i === 0 ? "top" : i === leaves.length - 1 ? "bottom" : "middle",
+              );
+          });
+        }
+        cx += slotWidth(s) + GAP;
+      }
+    };
+    let cursor = 0;
+    for (const r of roots) {
+      place(r, cursor);
+      cursor += width.get(r._id)! + GAP + GROUP_GAP;
+    }
+  } else {
+    // Wrapped tiers: sibling rows wider than maxRow wrap into stacked chunks,
+    // each fed from a vertical spine beside the block so lines never cross cards.
+    // Try several widths and pick the one closest to 16:9 with the fewest wraps.
+    const SPINE = 28;
+    const TARGET = 16 / 9;
+    const run = (maxRow: number) => {
+      pos.clear();
+      bottomOf.clear();
+      part.clear();
+      boxTops.length = 0;
+      extraNodes.length = 0;
+      extraEdges.length = 0;
+      wrappedChildren.clear();
+      const info = new Map<string, { chunks: Slot[][]; w: number; h: number }>();
+      const span = (lead: Person) =>
+        !riderOf(lead)
+          ? NODE_WIDTH
+          : isCard(lead)
+            ? NODE_WIDTH * 2 + OFFSET
+            : NODE_WIDTH * 2 + FOUNDER_GAP;
+      const chunkOf = (row: Slot[]): Slot[][] => {
+        const chunks: Slot[][] = [];
+        let cur: Slot[] = [];
+        let w = 0;
+        for (const s of row) {
+          const sw = "branch" in s ? info.get(s.branch._id)!.w : NODE_WIDTH;
+          if (cur.length && w + GAP + sw > maxRow) {
+            chunks.push(cur);
+            cur = [];
+            w = 0;
+          }
+          cur.push(s);
+          w += (cur.length > 1 ? GAP : 0) + sw;
+        }
+        if (cur.length) chunks.push(cur);
+        return chunks;
+      };
+      const measure = (lead: Person): { w: number; h: number } => {
+        const row = childrenOf(lead);
+        for (const s of row) if ("branch" in s) measure(s.branch);
+        const chunks = chunkOf(row);
+        let h = isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT;
+        let childW = 0;
+        for (const chunk of chunks) {
+          let chH = 0;
+          let chW = 0;
+          for (let i = 0; i < chunk.length; i++) {
+            const s = chunk[i];
+            if ("branch" in s) {
+              const m = info.get(s.branch._id)!;
+              chH = Math.max(chH, m.h);
+              chW += m.w;
+            } else {
+              chH = Math.max(chH, s.leaves.length * NODE_HEIGHT);
+              chW += NODE_WIDTH;
+            }
+            if (i) chW += GAP;
+          }
+          childW = Math.max(childW, chW);
+          h += LEVEL_GAP + chH;
+        }
+        const wrapped = chunks.length > 1;
+        const w = (wrapped ? SPINE : 0) + Math.max(span(lead), childW);
+        info.set(lead._id, { chunks, w, h });
+        return { w, h };
+      };
+      const from = (key: string) => bottomOf.get(key) ?? key;
+      const place = (lead: Person, left: number, y: number) => {
+        const meta = info.get(lead._id)!;
+        const wrapped = meta.chunks.length > 1;
+        const x = left + (wrapped ? SPINE : 0);
+        const rider = riderOf(lead);
+        if (rider && isCard(lead)) {
+          pos.set(lead._id, { x, y });
+          pos.set(rider._id, { x: x + OFFSET, y: y + NODE_HEIGHT });
+          for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)])
+            bottomOf.set(id, rider._id);
+        } else if (rider) {
+          pos.set(lead._id, { x, y });
+          pos.set(rider._id, { x: x + NODE_WIDTH + FOUNDER_GAP, y });
+        } else pos.set(lead._id, { x, y });
+        let cy = y + (isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT) + LEVEL_GAP;
+        const spineX = left + SPINE / 2;
+        const exit = from(lead._id);
+        let prevRail = "";
+        for (const chunk of meta.chunks) {
+          let chH = 0;
+          for (const s of chunk)
+            chH = Math.max(
+              chH,
+              "branch" in s
+                ? info.get(s.branch._id)!.h
+                : s.leaves.length * NODE_HEIGHT,
+            );
+          const rail = `r:${lead._id}:${Math.round(cy)}`;
+          if (wrapped) {
+            extraNodes.push(point(rail, spineX, cy - LEVEL_GAP / 2));
+            extraEdges.push({
+              id: prevRail ? `s:${lead._id}:${rail}` : `s:${lead._id}`,
+              source: prevRail || exit,
+              target: rail,
+              type: prevRail ? "straight" : "smoothstep",
+            });
+            prevRail = rail;
+          }
+          let cx = x;
+          for (const s of chunk) {
+            if ("branch" in s) {
+              const b = s.branch;
+              if (wrapped) {
+                wrappedChildren.add(b._id);
+                extraEdges.push({
+                  id: `b:${lead._id}:${b._id}`,
+                  source: prevRail,
+                  target: b._id,
+                  type: "smoothstep",
+                });
+              }
+              place(b, cx, cy);
+              cx += info.get(b._id)!.w + GAP;
+            } else {
+              const { source, leaves } = s;
+              leaves.forEach((l, i) => {
+                if (wrapped) wrappedChildren.add(l._id);
+                pos.set(l._id, { x: cx, y: cy + i * NODE_HEIGHT });
+                if (leaves.length > 1)
+                  part.set(
+                    l._id,
+                    i === 0
+                      ? "top"
+                      : i === leaves.length - 1
+                        ? "bottom"
+                        : "middle",
+                  );
+              });
+              if (wrapped)
+                extraEdges.push({
+                  id: `b:${lead._id}:${leaves[0]._id}`,
+                  source: prevRail,
+                  target: leaves[0]._id,
+                  type: "smoothstep",
+                });
+              else boxTops.push({ source, top: leaves[0]._id });
+              cx += NODE_WIDTH + GAP;
+            }
+          }
+          cy += LEVEL_GAP + chH;
+        }
+      };
+      roots.sort(byAge);
+      let cursor = 0;
+      for (const r of roots) {
+        const m = measure(r);
+        place(r, cursor, 0);
+        cursor += m.w + GAP + GROUP_GAP;
+      }
+      let minX = Infinity,
+        maxX = -Infinity,
+        minY = Infinity,
+        maxY = -Infinity;
+      for (const p of pos.values()) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x + NODE_WIDTH);
+        minY = Math.min(minY, p.y);
+        maxY = Math.max(maxY, p.y + NODE_HEIGHT);
+      }
+      const ratio = maxY > minY ? (maxX - minX) / (maxY - minY) : 99;
+      return { ratio, wraps: extraNodes.length };
+    };
+    let best = { score: Infinity, maxRow: 0 };
+    for (let maxRow = 1400; maxRow <= 7800; maxRow += 200) {
+      const { ratio, wraps } = run(maxRow);
+      const score = Math.abs(ratio - TARGET) + wraps * 0.001;
+      if (score < best.score) best = { score, maxRow };
+    }
+    run(best.maxRow);
   }
 
   const shown = all.filter((p) => pos.has(p._id));
@@ -324,14 +516,6 @@ export function buildLayout(
         hidden: host === p && folded(lead) ? hidden(lead) : 0,
       } satisfies PersonNodeData,
     };
-  });
-  const point = (id: string, x: number, y: number): Node => ({
-    id,
-    type: "union",
-    position: { x, y },
-    data: {},
-    selectable: false,
-    focusable: false,
   });
   const from = (key: string) => bottomOf.get(key) ?? key;
 
@@ -394,6 +578,7 @@ export function buildLayout(
     const parents = [p.fatherId, p.motherId].filter(
       (id): id is string => !!id && pos.has(id),
     );
+    if (wrappedChildren.has(p._id)) continue; // fed by a wrapped tier's spine
     if (!a) {
       // Broken or cyclic links: still show each recorded parent.
       parents.forEach((id) => direct(id, p));
@@ -414,5 +599,10 @@ export function buildLayout(
       .forEach((id) => direct(id, p));
   }
 
-  return { nodes, edges, total, shown: Math.min(generations, total) };
+  return {
+    nodes: [...nodes, ...extraNodes],
+    edges: [...edges, ...extraEdges],
+    total,
+    shown: Math.min(generations, total),
+  };
 }

@@ -4,9 +4,9 @@ import { buildLayout, NODE_HEIGHT, NODE_WIDTH, type Person } from "../src/compon
 
 const layout = (
   people: Person[],
-  { badges = new Map<string, string>(), generations = undefined as number | undefined, focus = null as string | null, opened = new Set<string>() } = {},
+  { badges = new Map<string, string>(), generations = undefined as number | undefined, focus = null as string | null, opened = new Set<string>(), wrap = false } = {},
 ) => {
-  const out = buildLayout(people, focus, badges, generations, opened);
+  const out = buildLayout(people, focus, badges, generations, opened, wrap);
   const node = (id: string) => out.nodes.find((n) => n.id === id);
   const at = (id: string) => node(id)!.position;
   const cards = out.nodes.filter((n) => n.type === "person");
@@ -163,5 +163,40 @@ const next = layout(mainPeople, { badges: away, generations: 3 });
 assert.ok(next.node("kid") && !next.node("gkid"), "stepping down reveals them one generation at a time");
 const branch = layout(mainPeople, { badges: away, opened: new Set(["eng"]) });
 assert.ok(branch.node("gkid"), "clicking her opens the whole branch");
+
+// Wrapped tiers fold wide sibling rows into stacked chunks near 16:9.
+const box = (out: { nodes: { position: { x: number; y: number }; type: string }[] }) => {
+  const xs = out.nodes.map((n) => n.position.x);
+  const ys = out.nodes.map((n) => n.position.y);
+  return {
+    w: Math.max(...xs) + NODE_WIDTH - Math.min(...xs),
+    h: Math.max(...ys) + NODE_HEIGHT - Math.min(...ys),
+  };
+};
+const wide = [
+  { _id: "p", name: "P" },
+  ...Array.from({ length: 24 }, (_, i) => ({
+    _id: `k${i}`,
+    name: `K${i}`,
+    fatherId: "p",
+    birthYear: 1950 + i,
+    partnerId: `w${i}`,
+  })),
+  ...Array.from({ length: 24 }, (_, i) => ({
+    _id: `w${i}`,
+    name: `W${i}`,
+    partnerId: `k${i}`,
+  })),
+];
+const wideClassic = box(layout(wide, { generations: 2 }));
+const wideWrapped = box(layout(wide, { generations: 2, wrap: true }));
+assert.ok(
+  wideWrapped.w / wideWrapped.h < (wideClassic.w / wideClassic.h) / 2,
+  "wrapping brings a wide row to a viewable aspect ratio",
+);
+assert.ok(
+  wideWrapped.w / wideWrapped.h > 1.2 && wideWrapped.w / wideWrapped.h < 2.5,
+  "...roughly 16:9",
+);
 
 console.log("tree layout: ok");

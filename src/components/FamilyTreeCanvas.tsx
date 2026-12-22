@@ -82,9 +82,10 @@ export default function FamilyTreeCanvas({
   // a card reveals everything below that person; the stepper resets that.
   const [generations, setGenerations] = useState<number>();
   const [opened, setOpened] = useState(() => new Set<string>());
+  const [wrapped, setWrapped] = useState(true);
   const { nodes, edges, total, shown } = useMemo(
-    () => buildLayout(all, focusId, badges, generations, opened),
-    [all, focusId, badges, generations, opened],
+    () => buildLayout(all, focusId, badges, generations, opened, wrapped),
+    [all, focusId, badges, generations, opened, wrapped],
   );
   // Fit the tree once React Flow has measured newly shown cards.
   // shortcut: fixed 50 ms wait for measuring — upgrade to useNodesInitialized
@@ -271,6 +272,21 @@ export default function FamilyTreeCanvas({
           position="top-right"
           className="flex items-center gap-2 rounded-sm border border-border bg-card px-2.5 py-1 text-xs shadow-sm"
         >
+          <button
+            type="button"
+            title={
+              wrapped
+                ? "Switch to the full-width tree"
+                : "Switch to the 16:9 wrapped tree"
+            }
+            onClick={() => {
+              setWrapped((v) => !v);
+              refit();
+            }}
+            className="rounded-sm border border-border px-1.5 py-0.5 transition-colors hover:border-primary hover:text-primary"
+          >
+            {wrapped ? "16:9" : "Wide"}
+          </button>
           <span className="text-muted-foreground">Generations</span>
           <button
             type="button"

@@ -208,7 +208,7 @@ export default function FamilyTreePage() {
   
             <div className="flex items-center gap-3">
               <p className="hidden text-[10px] italic text-muted-foreground md:block">
-                ⚭ married · ❦ from a joined register · click a name to open their line · double-click to centre
+                ⚭ married · click a name to open their line · double-click to centre
               </p>
             </div>
           </div>
