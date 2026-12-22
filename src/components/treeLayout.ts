@@ -13,9 +13,9 @@ const OFFSET = 32; // a spouse's card sits this far right of their partner's
 // children's row is always wider, so this never widens the tree.
 const FOUNDER_GAP = 80;
 // Registers this deep or shallower open fully; deeper ones open on this
-// many generations until the viewer reveals more.
-const SHOW_ALL_UP_TO = 5;
-const DEEP_START = 4;
+// many generations until the viewer reveals more, one at a time.
+const SHOW_ALL_UP_TO = 2;
+const DEEP_START = 2;
 
 // Subset of Doc<"people"> the canvas needs — structurally compatible with the
 // Convex type so the page can pass its query results straight through.
@@ -46,8 +46,8 @@ export type PersonNodeData = {
 export function buildLayout(
   all: Person[],
   focusId: string | null,
-  // People from other registers → "❦ Register". A line that continues only
-  // among them (a branch recorded elsewhere) stays folded until opened.
+  // People from other registers: a line that continues among them stays folded
+  // until the viewer steps down to it or opens the branch.
   badge: Map<string, string>,
   // Generations shown; unset picks a default from the register's depth.
   generationsShown?: number,
@@ -176,18 +176,12 @@ export function buildLayout(
     p = a && leadOf(a);
     if (p) focusPath.add(p._id);
   }
-  // The stepper counts this register's generations; other registers' open
-  // in full when their branch is opened.
-  const total =
-    Math.max(
-      0,
-      ...all.filter((p) => !badge.has(p._id)).map((p) => gen.get(p._id)!),
-    ) + 1;
+  // The stepper counts every generation connected to this register, including
+  // descendants recorded elsewhere, so + reveals them one generation at a time.
+  const total = Math.max(0, ...all.map((p) => gen.get(p._id)!)) + 1;
   const generations =
     generationsShown ?? (total <= SHOW_ALL_UP_TO ? total : DEEP_START);
   const hasBranch = (lead: Person) => !!under.get(lead._id)?.length;
-  const elsewhere = (lead: Person) =>
-    under.get(lead._id)!.every((k) => badge.has(k._id));
   // Revealed if this unit or any unit above it was opened (lead or spouse).
   const revealed = (lead: Person | undefined): boolean => {
     for (let p = lead; p; ) {
@@ -200,7 +194,7 @@ export function buildLayout(
   const folded = (lead: Person) =>
     hasBranch(lead) &&
     !focusPath.has(lead._id) &&
-    (gen.get(lead._id)! >= generations - 1 || elsewhere(lead)) &&
+    gen.get(lead._id)! >= generations - 1 &&
     !revealed(lead);
   const hidden = (lead: Person): number =>
     (under.get(lead._id) ?? []).reduce(

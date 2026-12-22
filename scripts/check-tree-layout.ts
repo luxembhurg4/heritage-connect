@@ -43,7 +43,7 @@ const people: Person[] = [
   // Child recorded only through the married-in mother still lands below her.
   { _id: "granddaughter", name: "Granddaughter", motherId: "wife" },
 ];
-const { at, node, edges, lines } = layout(people);
+const { at, node, edges, lines } = layout(people, { generations: 3 });
 assert.equal(at("founder").y, 0);
 assert.equal(at("wife").y, at("son").y + NODE_HEIGHT, "non-founding couple: spouse's card just below");
 assert.ok(at("wife").x - at("son").x > 0 && at("wife").x - at("son").x < NODE_WIDTH / 2, "...shifted a little right");
@@ -103,21 +103,21 @@ assert.equal(one.total, 2);
 // ...but the line down to the focused person stays open.
 assert.ok(layout(famPeople, { generations: 1, focus: "c2" }).node("c2"), "focused person is shown");
 
-// Default: five generations or fewer show in full; deeper registers open on four.
+// Default: two generations or fewer show in full; deeper registers open on two.
 const chainOf = (n: number): Person[] =>
   Array.from({ length: n }, (_, i) => ({ _id: `g${i}`, name: `G${i}`, fatherId: i ? `g${i - 1}` : null }));
-const five = layout(chainOf(5));
-assert.ok(five.node("g4") && five.shown === 5, "a five-generation register opens in full");
+const two = layout(chainOf(2));
+assert.ok(two.node("g1") && two.shown === 2, "a two-generation register opens in full");
 const chain = chainOf(6);
 const deep = layout(chain);
-assert.ok(deep.node("g3") && !deep.node("g4"), "a deeper one opens on four generations");
-assert.equal(deep.node("g3")!.data.hidden, 2);
-assert.deepEqual([deep.total, deep.shown], [6, 4]);
-assert.ok(layout(chain, { generations: 5 }).node("g4"), "revealing a generation shows it");
+assert.ok(deep.node("g1") && !deep.node("g2"), "a deeper one opens on two generations");
+assert.equal(deep.node("g1")!.data.hidden, 4);
+assert.deepEqual([deep.total, deep.shown], [6, 2]);
+assert.ok(layout(chain, { generations: 3 }).node("g2"), "revealing a generation shows it");
 // Clicking a card reveals everything below that person.
-const opened = layout(chain, { opened: new Set(["g2"]) });
+const opened = layout(chain, { opened: new Set(["g1"]) });
 assert.ok(opened.node("g5"), "whole line below an opened person shows");
-assert.ok(opened.node("g4") && opened.shown === 4, "...without changing the generations shown");
+assert.ok(opened.node("g2") && opened.shown === 2, "...without changing the generations shown");
 
 // Cycle (a is b's parent and b is a's) stays visible on row 0.
 assert.equal(layout([{ _id: "a", name: "A", fatherId: "b" }, { _id: "b", name: "B", fatherId: "a" }]).at("a").y, 0);
@@ -155,10 +155,12 @@ const mainPeople: Person[] = [
   { _id: "kid", name: "Kid", fatherId: "hus", motherId: "eng" },
   { _id: "gkid", name: "Grandkid", fatherId: "kid" },
 ];
-const main = layout(mainPeople, { badges: away, generations: 5 });
-assert.ok(main.node("eng") && !main.node("kid"), "a branch recorded elsewhere stays folded");
+const main = layout(mainPeople, { badges: away, generations: 2 });
+assert.ok(main.node("eng") && !main.node("kid"), "a branch recorded elsewhere starts folded");
 assert.equal(main.node("hus")!.data.hidden, 2, "...saying how many wait there");
-assert.equal(main.total, 2, "the stepper counts this register's generations");
+assert.equal(main.total, 4, "the stepper counts generations across registers");
+const next = layout(mainPeople, { badges: away, generations: 3 });
+assert.ok(next.node("kid") && !next.node("gkid"), "stepping down reveals them one generation at a time");
 const branch = layout(mainPeople, { badges: away, opened: new Set(["eng"]) });
 assert.ok(branch.node("gkid"), "clicking her opens the whole branch");
 
