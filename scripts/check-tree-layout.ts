@@ -189,7 +189,8 @@ const wide = [
   })),
 ];
 const wideClassic = box(layout(wide, { generations: 2 }));
-const wideWrapped = box(layout(wide, { generations: 2, wrap: true }));
+const wrappedOut = layout(wide, { generations: 2, wrap: true });
+const wideWrapped = box(wrappedOut);
 assert.ok(
   wideWrapped.w / wideWrapped.h < (wideClassic.w / wideClassic.h) / 2,
   "wrapping brings a wide row to a viewable aspect ratio",
@@ -197,6 +198,18 @@ assert.ok(
 assert.ok(
   wideWrapped.w / wideWrapped.h > 1.2 && wideWrapped.w / wideWrapped.h < 2.5,
   "...roughly 16:9",
+);
+const root = wrappedOut.nodes.find((n) => n.id === "p")!;
+const xs = wrappedOut.nodes.map((n) => n.position.x);
+const mid = (Math.min(...xs) + Math.max(...xs) + NODE_WIDTH) / 2;
+assert.ok(
+  Math.abs(root.position.x + NODE_WIDTH / 2 - mid) < NODE_WIDTH / 2,
+  "the main line sits on the central trunk",
+);
+assert.ok(
+  xs.some((x) => x + NODE_WIDTH < root.position.x) &&
+    xs.some((x) => x > root.position.x + NODE_WIDTH),
+  "branches fan out on both sides of the trunk",
 );
 
 console.log("tree layout: ok");

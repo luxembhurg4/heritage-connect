@@ -318,10 +318,10 @@ export function buildLayout(
       cursor += width.get(r._id)! + GAP + GROUP_GAP;
     }
   } else {
-    // Wrapped tiers: sibling rows wider than maxRow wrap into stacked chunks,
-    // each fed from a vertical spine beside the block so lines never cross cards.
-    // Try several widths and pick the one closest to 16:9 with the fewest wraps.
-    const SPINE = 28;
+    // Wrapped tiers: wide sibling rows split into left/right chunks around a
+    // central trunk, stacked in tiers so lines never cross cards. Try several
+    // widths and pick the one closest to 16:9 with the fewest wraps.
+    const TRUNK_GAP = 28;
     const TARGET = 16 / 9;
     const run = (maxRow: number) => {
       pos.clear();
@@ -331,20 +331,32 @@ export function buildLayout(
       extraNodes.length = 0;
       extraEdges.length = 0;
       wrappedChildren.clear();
-      const info = new Map<string, { chunks: Slot[][]; w: number; h: number }>();
+      const info = new Map<
+        string,
+        { tiers: [Slot[], Slot[]][]; w: number; h: number }
+      >();
       const span = (lead: Person) =>
         !riderOf(lead)
           ? NODE_WIDTH
           : isCard(lead)
             ? NODE_WIDTH * 2 + OFFSET
             : NODE_WIDTH * 2 + FOUNDER_GAP;
+      const slotW = (s: Slot) =>
+        "branch" in s ? info.get(s.branch._id)!.w : NODE_WIDTH;
+      const slotH = (s: Slot) =>
+        "branch" in s
+          ? info.get(s.branch._id)!.h
+          : s.leaves.length * NODE_HEIGHT;
+      const rowW = (row: Slot[]) =>
+        row.reduce((n, s, i) => n + slotW(s) + (i ? GAP : 0), 0);
       const chunkOf = (row: Slot[]): Slot[][] => {
+        const cap = maxRow / 2 - TRUNK_GAP;
         const chunks: Slot[][] = [];
         let cur: Slot[] = [];
         let w = 0;
         for (const s of row) {
-          const sw = "branch" in s ? info.get(s.branch._id)!.w : NODE_WIDTH;
-          if (cur.length && w + GAP + sw > maxRow) {
+          const sw = slotW(s);
+          if (cur.length && w + GAP + sw > cap) {
             chunks.push(cur);
             cur = [];
             w = 0;
@@ -355,66 +367,101 @@ export function buildLayout(
         if (cur.length) chunks.push(cur);
         return chunks;
       };
+      const tiersOf = (row: Slot[]): [Slot[], Slot[]][] => {
+        const chunks = chunkOf(row);
+        const tiers: [Slot[], Slot[]][] = [];
+        for (let i = 0; i < chunks.length; i += 2)
+          tiers.push([chunks[i], chunks[i + 1] ?? []]);
+        return tiers;
+      };
       const measure = (lead: Person): { w: number; h: number } => {
         const row = childrenOf(lead);
         for (const s of row) if ("branch" in s) measure(s.branch);
-        const chunks = chunkOf(row);
+        const tiers = tiersOf(row);
         let h = isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT;
         let childW = 0;
-        for (const chunk of chunks) {
-          let chH = 0;
-          let chW = 0;
-          for (let i = 0; i < chunk.length; i++) {
-            const s = chunk[i];
-            if ("branch" in s) {
-              const m = info.get(s.branch._id)!;
-              chH = Math.max(chH, m.h);
-              chW += m.w;
-            } else {
-              chH = Math.max(chH, s.leaves.length * NODE_HEIGHT);
-              chW += NODE_WIDTH;
-            }
-            if (i) chW += GAP;
-          }
-          childW = Math.max(childW, chW);
+        for (const [left, right] of tiers) {
+          const chH = Math.max(0, ...[...left, ...right].map(slotH));
+          // Reserve the same width on both sides of the trunk, so every tier
+          // (even a one-sided one) stays centred and inside this block.
+          childW = Math.max(
+            childW,
+            2 * (TRUNK_GAP + Math.max(rowW(left), rowW(right))),
+          );
           h += LEVEL_GAP + chH;
         }
-        const wrapped = chunks.length > 1;
-        const w = (wrapped ? SPINE : 0) + Math.max(span(lead), childW);
-        info.set(lead._id, { chunks, w, h });
+        const w = Math.max(span(lead), childW);
+        info.set(lead._id, { tiers, w, h });
         return { w, h };
       };
       const from = (key: string) => bottomOf.get(key) ?? key;
+      const placeSlot = (
+        lead: Person,
+        s: Slot,
+        cx: number,
+        cy: number,
+        rail: string,
+      ): number => {
+        if ("branch" in s) {
+          const b = s.branch;
+          if (rail) {
+            wrappedChildren.add(b._id);
+            extraEdges.push({
+              id: `b:${lead._id}:${b._id}`,
+              source: rail,
+              target: b._id,
+              type: "smoothstep",
+            });
+          }
+          place(b, cx, cy);
+          return info.get(b._id)!.w;
+        }
+        const { source, leaves } = s;
+        leaves.forEach((l, i) => {
+          if (rail) wrappedChildren.add(l._id);
+          pos.set(l._id, { x: cx, y: cy + i * NODE_HEIGHT });
+          if (leaves.length > 1)
+            part.set(
+              l._id,
+              i === 0
+                ? "top"
+                : i === leaves.length - 1
+                  ? "bottom"
+                  : "middle",
+            );
+        });
+        if (rail)
+          extraEdges.push({
+            id: `b:${lead._id}:${leaves[0]._id}`,
+            source: rail,
+            target: leaves[0]._id,
+            type: "smoothstep",
+          });
+        else boxTops.push({ source, top: leaves[0]._id });
+        return NODE_WIDTH;
+      };
       const place = (lead: Person, left: number, y: number) => {
         const meta = info.get(lead._id)!;
-        const wrapped = meta.chunks.length > 1;
-        const x = left + (wrapped ? SPINE : 0);
+        const wrapped = meta.tiers.length > 1;
+        const trunkX = left + meta.w / 2;
         const rider = riderOf(lead);
         if (rider && isCard(lead)) {
-          pos.set(lead._id, { x, y });
-          pos.set(rider._id, { x: x + OFFSET, y: y + NODE_HEIGHT });
+          pos.set(lead._id, { x: trunkX - NODE_WIDTH / 2 - OFFSET, y });
+          pos.set(rider._id, { x: trunkX - NODE_WIDTH / 2, y: y + NODE_HEIGHT });
           for (const id of [lead._id, rider._id, unionId(lead._id, rider._id)])
             bottomOf.set(id, rider._id);
         } else if (rider) {
-          pos.set(lead._id, { x, y });
-          pos.set(rider._id, { x: x + NODE_WIDTH + FOUNDER_GAP, y });
-        } else pos.set(lead._id, { x, y });
+          pos.set(lead._id, { x: trunkX - NODE_WIDTH - FOUNDER_GAP / 2, y });
+          pos.set(rider._id, { x: trunkX + FOUNDER_GAP / 2, y });
+        } else pos.set(lead._id, { x: trunkX - NODE_WIDTH / 2, y });
         let cy = y + (isCard(lead) ? 2 * NODE_HEIGHT : NODE_HEIGHT) + LEVEL_GAP;
-        const spineX = left + SPINE / 2;
         const exit = from(lead._id);
         let prevRail = "";
-        for (const chunk of meta.chunks) {
-          let chH = 0;
-          for (const s of chunk)
-            chH = Math.max(
-              chH,
-              "branch" in s
-                ? info.get(s.branch._id)!.h
-                : s.leaves.length * NODE_HEIGHT,
-            );
+        for (const [leftSlots, rightSlots] of meta.tiers) {
+          const chH = Math.max(0, ...[...leftSlots, ...rightSlots].map(slotH));
           const rail = `r:${lead._id}:${Math.round(cy)}`;
           if (wrapped) {
-            extraNodes.push(point(rail, spineX, cy - LEVEL_GAP / 2));
+            extraNodes.push(point(rail, trunkX, cy - LEVEL_GAP / 2));
             extraEdges.push({
               id: prevRail ? `s:${lead._id}:${rail}` : `s:${lead._id}`,
               source: prevRail || exit,
@@ -423,47 +470,12 @@ export function buildLayout(
             });
             prevRail = rail;
           }
-          let cx = x;
-          for (const s of chunk) {
-            if ("branch" in s) {
-              const b = s.branch;
-              if (wrapped) {
-                wrappedChildren.add(b._id);
-                extraEdges.push({
-                  id: `b:${lead._id}:${b._id}`,
-                  source: prevRail,
-                  target: b._id,
-                  type: "smoothstep",
-                });
-              }
-              place(b, cx, cy);
-              cx += info.get(b._id)!.w + GAP;
-            } else {
-              const { source, leaves } = s;
-              leaves.forEach((l, i) => {
-                if (wrapped) wrappedChildren.add(l._id);
-                pos.set(l._id, { x: cx, y: cy + i * NODE_HEIGHT });
-                if (leaves.length > 1)
-                  part.set(
-                    l._id,
-                    i === 0
-                      ? "top"
-                      : i === leaves.length - 1
-                        ? "bottom"
-                        : "middle",
-                  );
-              });
-              if (wrapped)
-                extraEdges.push({
-                  id: `b:${lead._id}:${leaves[0]._id}`,
-                  source: prevRail,
-                  target: leaves[0]._id,
-                  type: "smoothstep",
-                });
-              else boxTops.push({ source, top: leaves[0]._id });
-              cx += NODE_WIDTH + GAP;
-            }
-          }
+          let cx = trunkX - TRUNK_GAP - rowW(leftSlots);
+          for (const s of leftSlots)
+            cx += placeSlot(lead, s, cx, cy, prevRail) + GAP;
+          cx = trunkX + TRUNK_GAP;
+          for (const s of rightSlots)
+            cx += placeSlot(lead, s, cx, cy, prevRail) + GAP;
           cy += LEVEL_GAP + chH;
         }
       };
