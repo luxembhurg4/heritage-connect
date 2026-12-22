@@ -18,18 +18,12 @@ const layout = (
             Math.abs(a.position.y - b.position.y) >= NODE_HEIGHT,
           `${a.id} overlaps ${b.id}`,
         );
-  // Lines only arrive from above, one per card. A shown child with no line
-  // is a lower row of a sibling box: right under a sibling, same parents.
+  // Lines only arrive from above, one per child whose parent is shown.
   const lines = out.edges.filter((e) => !e.id.startsWith("m:")); // m: = between partners
   for (const p of people.filter((p) => [p.fatherId, p.motherId].some((id) => id && node(id)) && node(p._id))) {
     const into = lines.filter((e) => e.target === p._id);
-    assert.ok(into.length <= 1, `${p._id} has at most one line in`);
+    assert.equal(into.length, 1, `${p._id} has one line in`);
     assert.ok(!into.some((e) => e.targetHandle), `${p._id}'s line enters from above`);
-    if (!into.length) {
-      const above = cards.find((c) => c.position.x === at(p._id).x && c.position.y === at(p._id).y - NODE_HEIGHT);
-      const q = above?.data.person as Person | undefined;
-      assert.ok(q && q.fatherId === p.fatherId && q.motherId === p.motherId, `${p._id} sits under a sibling`);
-    }
   }
   return { ...out, node, at, lines };
 };
@@ -43,17 +37,17 @@ const people: Person[] = [
   // Child recorded only through the married-in mother still lands below her.
   { _id: "granddaughter", name: "Granddaughter", motherId: "wife" },
 ];
-const { at, node, edges, lines } = layout(people, { generations: 3 });
+const { at, edges, lines } = layout(people, { generations: 3 });
 assert.equal(at("founder").y, 0);
-assert.equal(at("wife").y, at("son").y + NODE_HEIGHT, "non-founding couple: spouse's card just below");
-assert.ok(at("wife").x - at("son").x > 0 && at("wife").x - at("son").x < NODE_WIDTH / 2, "...shifted a little right");
-assert.equal(node("wife")!.data.spouse, true, "spouse's card carries the rings");
-assert.equal(node("son")!.data.part, undefined, "couples are two cards, not a box");
-assert.ok(at("grandson").y >= at("wife").y + NODE_HEIGHT, "children start below the couple card");
+assert.equal(at("wife").y, at("son").y, "couples sit side by side");
+assert.ok(at("wife").x - at("son").x > NODE_WIDTH && at("wife").x - at("son").x < NODE_WIDTH * 2, "...with room for the rings between");
+assert.ok(at("grandson").y >= at("son").y + NODE_HEIGHT, "children start below the couple");
 assert.equal(at("granddaughter").y, at("grandson").y);
-assert.equal(edges.filter((e) => e.id.startsWith("m:")).length, 0, "couple's cards show the rings, no line between them");
-assert.equal((at("grandson").x + at("granddaughter").x + NODE_WIDTH) / 2, at("wife").x + NODE_WIDTH / 2, "children centred under the spouse's card");
-assert.ok(["grandson", "granddaughter"].every((id) => lines.some((e) => e.source === "wife" && e.target === id)), "children's lines leave the bottom of the card");
+assert.equal(edges.filter((e) => e.id.startsWith("m:")).length, 1, "couple line shows rings on the union point");
+assert.equal(edges.find((e) => e.id.startsWith("m:"))!.label, undefined, "...not a ⚭ label");
+assert.equal(at("grandson").x + at("granddaughter").x, at("son").x + at("wife").x, "children centred under the couple's union point");
+assert.ok(lines.some((e) => e.source.startsWith("u:") && e.target === "grandson"), "a child of both partners leaves from the union point");
+assert.ok(lines.some((e) => e.source === "wife" && e.target === "granddaughter"), "a child recorded under one partner leaves from that card");
 
 // Founders stay side by side; unmarried, childless siblings share one box;
 // a married one gets a column of their own.
@@ -69,16 +63,15 @@ const famPeople: Person[] = [
 const fam = layout(famPeople);
 assert.equal(fam.at("b").y, fam.at("a").y, "founders side by side");
 assert.ok(fam.at("b").x > fam.at("a").x);
-assert.equal(fam.node("b")!.data.spouse, false, "founders are side by side, not offset");
 const founderLine = fam.edges.filter((e) => e.id.startsWith("m:"));
-assert.equal(founderLine.length, 1, "founders keep their line");
-assert.equal(founderLine[0].label, undefined, "the union point on it shows the rings instead of a ⚭ label");
-assert.deepEqual(["c1", "c2", "c3"].map((id) => fam.at(id)), [0, 1, 2].map((i) => ({ x: fam.at("c1").x, y: fam.at("m").y + i * NODE_HEIGHT })), "siblings are rows of one box, eldest on top");
-assert.deepEqual(["c1", "c2", "c3"].map((id) => fam.node(id)!.data.part), ["top", "middle", "bottom"]);
-assert.ok(fam.lines.some((e) => e.target === "c1") && !fam.lines.some((e) => e.target === "c2" || e.target === "c3"), "only the box's top row gets the line");
-assert.ok(fam.at("m").x < fam.at("c1").x, "married sibling's column comes before the box");
+assert.equal(founderLine.length, 2, "each couple keeps its line");
+assert.ok(founderLine.every((e) => e.label === undefined), "couples show rings on their union points instead of a ⚭ label");
+assert.ok(["c1", "c2", "c3"].every((id) => fam.at(id).y === fam.at("m").y), "children share one generation row");
+assert.ok(fam.at("c1").x < fam.at("c2").x && fam.at("c2").x < fam.at("c3").x, "siblings eldest to youngest");
+assert.ok(["c1", "c2", "c3"].every((id) => fam.lines.filter((e) => e.target === id).length === 1), "each sibling gets its own line");
+assert.ok(fam.at("m").x < fam.at("c1").x, "married sibling's column comes before the others");
 const unionX = fam.nodes.find((n) => n.id.startsWith("u:a"))!.position.x;
-assert.equal(unionX, (fam.at("m").x + fam.at("c1").x + NODE_WIDTH) / 2, "founders centred over their children");
+assert.equal(unionX, (fam.at("m").x + fam.at("c3").x + NODE_WIDTH) / 2, "founders centred over their children");
 
 // Children stay eldest to youngest: an unmarried eldest comes first, and
 // unmarried siblings either side of a married one get a box each.
@@ -91,9 +84,7 @@ const order = layout([
   { _id: "next", name: "Next", fatherId: "p", motherId: "q", birthYear: 2001 },
   { _id: "last", name: "Last", fatherId: "p", motherId: "q", birthYear: 2003 },
 ]);
-assert.ok(order.at("eldest").x < order.at("wed").x && order.at("wed").x < order.at("next").x, "eldest to youngest");
-assert.equal(order.node("eldest")!.data.part, undefined, "a box only joins siblings next in age");
-assert.deepEqual(["next", "last"].map((id) => order.node(id)!.data.part), ["top", "bottom"]);
+assert.ok(order.at("eldest").x < order.at("wed").x && order.at("wed").x < order.at("next").x && order.at("next").x < order.at("last").x, "eldest to youngest, each in their own column");
 
 // Generations: one generation shown hides the rest and counts it...
 const one = layout(famPeople, { generations: 1 });
@@ -157,7 +148,7 @@ const mainPeople: Person[] = [
 ];
 const main = layout(mainPeople, { badges: away, generations: 2 });
 assert.ok(main.node("eng") && !main.node("kid"), "a branch recorded elsewhere starts folded");
-assert.equal(main.node("hus")!.data.hidden, 2, "...saying how many wait there");
+assert.equal(main.node("eng")!.data.hidden, 2, "...saying how many wait there");
 assert.equal(main.total, 4, "the stepper counts generations across registers");
 const next = layout(mainPeople, { badges: away, generations: 3 });
 assert.ok(next.node("kid") && !next.node("gkid"), "stepping down reveals them one generation at a time");
@@ -210,6 +201,37 @@ assert.ok(
   xs.some((x) => x + NODE_WIDTH < root.position.x) &&
     xs.some((x) => x > root.position.x + NODE_WIDTH),
   "branches fan out on both sides of the trunk",
+);
+
+// Childless siblings are their own columns (not one tall box) and wrap.
+const sibPeople: Person[] = [
+  { _id: "p", name: "P" },
+  ...Array.from({ length: 12 }, (_, i) => ({
+    _id: `s${i}`,
+    name: `S${i}`,
+    fatherId: "p",
+    birthYear: 1960 + i,
+  })),
+];
+const sibClassic = layout(sibPeople, { generations: 2 });
+assert.ok(
+  Array.from({ length: 12 }, (_, i) => sibClassic.at(`s${i}`).y).every(
+    (y) => y === sibClassic.at("s0").y,
+  ),
+  "childless siblings sit in one row of their own columns",
+);
+assert.ok(
+  ["s0", "s1", "s11"].every((id) =>
+    sibClassic.lines.some((e) => e.target === id),
+  ),
+  "each sibling has its own line",
+);
+const sibWrapped = layout(sibPeople, { generations: 2, wrap: true });
+assert.ok(
+  new Set(
+    Array.from({ length: 12 }, (_, i) => sibWrapped.at(`s${i}`).y),
+  ).size > 1,
+  "a wide sibling row wraps into stacked tiers",
 );
 
 console.log("tree layout: ok");

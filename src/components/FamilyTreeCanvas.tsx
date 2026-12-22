@@ -341,7 +341,7 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, part, spouse, hidden } = data;
+  const { person, focused, hidden } = data;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -355,15 +355,10 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
   return (
     <div
       className={cn(
-        "relative flex items-center gap-2 rounded-sm border bg-card px-2.5 py-1.5 shadow-sm",
-        // Sibling boxes: dashed dividers between the rows.
-        part && part !== "bottom" && "[border-bottom-style:dashed]",
+        "relative flex flex-col items-center rounded-lg",
         focused
-          ? "border-primary ring-1 ring-primary group-data-[plain=true]/tree:border-border group-data-[plain=true]/tree:ring-0"
-          : "border-border",
-        part === "top" && "rounded-b-none",
-        part === "middle" && "rounded-none border-t-0",
-        part === "bottom" && "rounded-t-none border-t-0",
+          ? "ring-2 ring-primary ring-offset-4 ring-offset-background group-data-[plain=true]/tree:ring-0 group-data-[plain=true]/tree:ring-offset-0"
+          : "",
       )}
       style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
       title={person.name}
@@ -386,56 +381,54 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         position={Position.Right}
         className="!opacity-0"
       />
-      {person.imageUrl ? (
-        <img
-          src={person.imageUrl}
-          alt=""
-          className="size-8 shrink-0 rounded-full border border-border object-cover"
-        />
-      ) : (
-        <span
-          className={cn(
-            "flex size-8 shrink-0 items-center justify-center rounded-full border font-serif text-xs font-bold",
-            person.sex === "female"
-              ? "border-accent bg-secondary text-accent-foreground"
-              : "border-primary/50 bg-secondary text-primary",
-          )}
-        >
-          {person.name.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
-      <div className="min-w-0">
+      <div className="relative shrink-0" style={{ width: NODE_WIDTH, height: NODE_WIDTH }}>
+        {person.imageUrl ? (
+          <img
+            src={person.imageUrl}
+            alt=""
+            draggable={false}
+            className="size-full rounded-lg object-cover"
+          />
+        ) : (
+          <span
+            className={cn(
+              "flex size-full items-center justify-center rounded-lg bg-secondary font-serif text-4xl font-bold",
+              person.sex === "female"
+                ? "text-accent-foreground"
+                : "text-primary",
+            )}
+            aria-hidden="true"
+          >
+            {person.name.trim().charAt(0).toUpperCase()}
+          </span>
+        )}
+        {!!hidden && (
+          <span className="absolute bottom-1 right-1 rounded-full border border-border bg-card px-1.5 text-[10px] leading-4 text-muted-foreground shadow-sm">
+            +{hidden}
+            <span className="sr-only"> more below</span>
+          </span>
+        )}
+      </div>
+      <div className="mt-1.5 flex w-full flex-col items-center">
         {/* Long names wrap to two smaller lines instead of being cut off. */}
-        <div
-          className={cn(
-            "line-clamp-2 font-serif font-semibold",
-            person.name.length > 20
-              ? "text-[12px] leading-tight"
-              : "text-[13px] leading-snug",
-          )}
-        >
-          {person.name}
+        <div className="flex h-[34px] items-center justify-center px-0.5">
+          <div
+            className={cn(
+              "line-clamp-2 text-center font-serif font-semibold",
+              person.name.length > 18
+                ? "text-[12px] leading-[1.15]"
+                : "text-[13px] leading-snug",
+            )}
+          >
+            {person.name}
+          </div>
         </div>
         {years && (
-          <div className="truncate text-[11px] italic leading-tight text-muted-foreground">
+          <div className="max-w-full truncate text-[11px] italic leading-tight text-muted-foreground">
             {years}
           </div>
         )}
       </div>
-      {spouse && (
-        // Centred on the seam with the partner's card above.
-        <img
-          src={ring}
-          alt="married to the person above"
-          className="pointer-events-none absolute left-1/2 top-0 w-9 max-w-none -translate-x-1/2 -translate-y-1/2"
-        />
-      )}
-      {!!hidden && (
-        <span className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 rounded-full border border-border bg-card px-1.5 text-[10px] leading-4 text-muted-foreground">
-          +{hidden}
-          <span className="sr-only"> more below</span>
-        </span>
-      )}
     </div>
   );
 }
