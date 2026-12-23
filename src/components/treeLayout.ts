@@ -7,10 +7,11 @@ import type { Edge, Node } from "reactflow";
 export const NODE_WIDTH = 132;
 export const NODE_HEIGHT = 216;
 export const CAPTION_HEIGHT = 54;
-// The main root couple (the viewed tree's founders) gets twice-size portrait
-// ovals; their normal caption plates still join under the seam.
-export const BIG_WIDTH = 256;
-export const BIG_HEIGHT = 372;
+// The main root couple (the viewed tree's founders) gets portraits at 75% of
+// the normal oval (93×117); each name block matches its portrait's width and
+// the pair's plates still join under the seam.
+export const BIG_WIDTH = 93;
+export const BIG_HEIGHT = 177; // 117 portrait + 6 gap + 54 caption
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
@@ -42,7 +43,7 @@ export type PersonNodeData = {
   hidden?: number;
   // Side the riding partner sits on, so the pair's caption plates join up.
   partner?: "left" | "right";
-  // Main root couple: twice-size portrait ovals.
+  // Main root couple: 75%-size portrait with a matching-width name block.
   large?: boolean;
 };
 
@@ -322,8 +323,8 @@ export function buildLayout(
         row.reduce((n, c, i) => n + info.get(c._id)!.w + (i ? GAP : 0), 0);
       const rowH = (row: Person[]) =>
         Math.max(0, ...row.map((c) => info.get(c._id)!.h));
+      const cap = maxRow / 2 - TRUNK_GAP;
       const chunkOf = (row: Person[]): Person[][] => {
-        const cap = maxRow / 2 - TRUNK_GAP;
         const chunks: Person[][] = [];
         let cur: Person[] = [];
         let w = 0;
@@ -343,6 +344,27 @@ export function buildLayout(
       const tiersOf = (row: Person[]): [Person[], Person[]][] => {
         const chunks = chunkOf(row);
         if (chunks.length <= 2) return row.length ? [[row, []]] : [];
+        // Redistribute each adjacent pair so its two chunks sit balanced on
+        // either side of the trunk (keeping sibling order and the row cap).
+        for (let i = 0; i + 1 < chunks.length; i += 2) {
+          const combined = [...chunks[i], ...chunks[i + 1]];
+          let split = chunks[i].length;
+          let best = Math.abs(rowW(chunks[i]) - rowW(chunks[i + 1]));
+          for (let s = 1; s < combined.length; s++) {
+            const left = combined.slice(0, s);
+            const right = combined.slice(s);
+            const lw = rowW(left);
+            const rw = rowW(right);
+            if (lw > cap || rw > cap) continue;
+            const diff = Math.abs(lw - rw);
+            if (diff < best) {
+              best = diff;
+              split = s;
+            }
+          }
+          chunks[i] = combined.slice(0, split);
+          chunks[i + 1] = combined.slice(split);
+        }
         const tiers: [Person[], Person[]][] = [];
         for (let i = 0; i < chunks.length; i += 2)
           tiers.push([chunks[i], chunks[i + 1] ?? []]);
@@ -356,11 +378,11 @@ export function buildLayout(
         let h = cardH(lead);
         let childW = 0;
         for (const [left, right] of tiers) {
-          // Wrapped tiers reserve the same width on both sides of the trunk,
-          // so every tier (even a one-sided one) stays centred in this block.
+          // Two-sided tiers reserve the same width on both sides of the trunk;
+          // a one-sided leftover tier sits centered under the trunk instead.
           childW = Math.max(
             childW,
-            wrapped
+            wrapped && right.length
               ? 2 * (TRUNK_GAP + Math.max(rowW(left), rowW(right)))
               : rowW(left),
           );
@@ -402,7 +424,10 @@ export function buildLayout(
               type: "straight",
             });
             prevRail = rail;
-            let cx = trunkX - TRUNK_GAP - rowW(leftSlots);
+            const centered = !rightSlots.length;
+            let cx = centered
+              ? trunkX - rowW(leftSlots) / 2
+              : trunkX - TRUNK_GAP - rowW(leftSlots);
             for (const c of leftSlots) {
               wrappedChildren.add(c._id);
               extraEdges.push({
@@ -415,18 +440,20 @@ export function buildLayout(
               place(c, cx, cy);
               cx += info.get(c._id)!.w + GAP;
             }
-            cx = trunkX + TRUNK_GAP;
-            for (const c of rightSlots) {
-              wrappedChildren.add(c._id);
-              extraEdges.push({
-                id: `b:${lead._id}:${c._id}`,
-                source: rail,
-                target: c._id,
-                type: "tree",
-                data: { busY: railY },
-              });
-              place(c, cx, cy);
-              cx += info.get(c._id)!.w + GAP;
+            if (!centered) {
+              cx = trunkX + TRUNK_GAP;
+              for (const c of rightSlots) {
+                wrappedChildren.add(c._id);
+                extraEdges.push({
+                  id: `b:${lead._id}:${c._id}`,
+                  source: rail,
+                  target: c._id,
+                  type: "tree",
+                  data: { busY: railY },
+                });
+                place(c, cx, cy);
+                cx += info.get(c._id)!.w + GAP;
+              }
             }
           }
           cy += LEVEL_GAP + chH;

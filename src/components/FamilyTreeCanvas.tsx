@@ -359,8 +359,8 @@ const stepClass =
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
   const { person, focused, hidden, partner, large } = data;
-  const frameW = large ? 248 : 124;
-  const frameH = large ? 312 : 156;
+  const frameW = large ? 93 : 124;
+  const frameH = large ? 117 : 156;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -412,7 +412,7 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           <span
             className={cn(
               "flex size-full items-center justify-center rounded-full bg-secondary font-serif font-bold",
-              large ? "text-7xl" : "text-4xl",
+              large ? "text-[27px]" : "text-4xl",
               person.sex === "female"
                 ? "text-accent-foreground"
                 : "text-primary",
@@ -437,14 +437,8 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
             : partner === "left"
               ? "rounded-r-md pl-3"
               : "rounded-md",
-          large &&
-            (partner === "right"
-              ? "self-end"
-              : partner === "left"
-                ? "self-start"
-                : ""),
         )}
-        style={{ height: CAPTION_HEIGHT, width: large ? NODE_WIDTH : undefined }}
+        style={{ height: CAPTION_HEIGHT }}
       >
         {/* Long names wrap to two smaller lines instead of being cut off. */}
         <div

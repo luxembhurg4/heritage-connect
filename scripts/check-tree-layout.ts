@@ -28,8 +28,10 @@ const layout = (
         const [aw, ah] = dims(a);
         const [bw, bh] = dims(b);
         assert.ok(
-          Math.abs(a.position.x - b.position.x) >= Math.max(aw, bw) ||
-            Math.abs(a.position.y - b.position.y) >= Math.max(ah, bh),
+          a.position.x + aw <= b.position.x ||
+            b.position.x + bw <= a.position.x ||
+            a.position.y + ah <= b.position.y ||
+            b.position.y + bh <= a.position.y,
           `${a.id} overlaps ${b.id}`,
         );
       }
@@ -107,7 +109,7 @@ const firstChild = fam.lines.find((e) => e.target === "c1")!;
 assert.equal(
   (firstChild.data as { busY: number }).busY,
   (fam.at("a").y + BIG_HEIGHT + fam.at("c1").y) / 2,
-  "children's line still turns halfway between the tall parents and the children",
+  "children's line still turns halfway between the main-couple parents and the children",
 );
 const wrappedFam = layout(famPeople, { wrap: true });
 assert.equal(wrappedFam.at("b").x - wrappedFam.at("a").x, BIG_WIDTH, "wrapped view keeps the main couple touching");
@@ -294,5 +296,53 @@ assert.ok(
   ).size > 1,
   "a wide sibling row wraps into stacked tiers",
 );
+
+// Wrapped tiers balance their left/right sibling chunks around the trunk, and
+// an odd leftover chunk is centered under the trunk instead of left-aligned.
+for (const n of [8, 9, 10]) {
+  const many = layout(
+    [
+      { _id: "p", name: "P" },
+      ...Array.from({ length: n }, (_, i) => ({
+        _id: `s${i}`,
+        name: `S${i}`,
+        fatherId: "p",
+        birthYear: 1960 + i,
+      })),
+    ],
+    { generations: 2, wrap: true },
+  );
+  const people = many.nodes.filter((node) => node.type === "person");
+  const root = people.find((node) => node.id === "p")!;
+  const trunk = root.position.x + NODE_WIDTH / 2;
+  const kidsAt = Array.from({ length: n }, (_, i) =>
+    people.find((node) => node.id === `s${i}`)!,
+  );
+  const ys = [...new Set(kidsAt.map((k) => k.position.y))].sort((a, b) => a - b);
+  assert.ok(ys.length > 1, `${n} siblings wrap into tiers`);
+  const minX = Math.min(...people.map((p) => p.position.x));
+  const maxX = Math.max(...people.map((p) => p.position.x + NODE_WIDTH));
+  assert.ok(
+    Math.abs((minX + maxX) / 2 - trunk) < 1,
+    `${n}-sibling wrapped tree stays centered on its trunk`,
+  );
+  for (const y of ys) {
+    const row = kidsAt.filter((k) => k.position.y === y);
+    const left = Math.min(...row.map((k) => k.position.x));
+    const right = Math.max(...row.map((k) => k.position.x + NODE_WIDTH));
+    assert.ok(
+      Math.abs((left + right) / 2 - trunk) < 1,
+      `${n}-sibling tier at y=${y} is centered, not leaning left`,
+    );
+  }
+  const ordered = [...kidsAt].sort(
+    (a, b) => a.position.y - b.position.y || a.position.x - b.position.x,
+  );
+  assert.deepEqual(
+    ordered.map((k) => k.id),
+    Array.from({ length: n }, (_, i) => `s${i}`),
+    `${n}-sibling order stays eldest to youngest`,
+  );
+}
 
 console.log("tree layout: ok");
