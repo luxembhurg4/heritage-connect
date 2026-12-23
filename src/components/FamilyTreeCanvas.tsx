@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Maximize2, Minimize2 } from "lucide-react";
 import ReactFlow, {
   Background,
+  BaseEdge,
   ControlButton,
   Controls,
   Handle,
   MiniMap,
   Panel,
   Position,
+  type EdgeProps,
   type NodeProps,
   type ReactFlowInstance,
 } from "reactflow";
@@ -17,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { TreeExport } from "./TreeExport";
 import {
   buildLayout,
+  CAPTION_HEIGHT,
   NODE_HEIGHT,
   NODE_WIDTH,
   type Person,
@@ -26,7 +29,8 @@ import {
 // shortcut: targets reactflow v11 API. v12 moved to @xyflow/react — upgrade
 // by swapping the import; props used here (fitView, zoomOnScroll) stay the same.
 
-const nodeTypes = { person: PersonNode, union: UnionNode };
+const nodeTypes = { person: PersonNode, union: UnionNode, junction: JunctionNode };
+const edgeTypes = { tree: TreeEdge };
 
 interface FamilyTreeCanvasProps {
   people: Person[];
@@ -226,6 +230,7 @@ export default function FamilyTreeCanvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onInit={setFlow}
         onNodeClick={(_, node) => {
           pick(node.id);
@@ -314,7 +319,7 @@ export default function FamilyTreeCanvas({
           pannable
           zoomable
           nodeColor={(node) =>
-            node.type === "union"
+            node.type === "union" || node.type === "junction"
               ? "transparent"
               : (node.data as PersonNodeData).focused
                 ? "#e11d48"
@@ -341,7 +346,7 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, hidden } = data;
+  const { person, focused, hidden, partner } = data;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -409,7 +414,17 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           </span>
         )}
       </div>
-      <div className="mt-1.5 flex h-[54px] w-full flex-col items-center justify-center rounded-md border border-border/70 bg-card px-1.5 shadow-sm">
+      <div
+        className={cn(
+          "mt-1.5 flex w-full flex-col items-center justify-center border border-border/70 bg-card px-1.5 shadow-sm",
+          partner === "right"
+            ? "rounded-l-md border-r-0 pr-3"
+            : partner === "left"
+              ? "rounded-r-md pl-3"
+              : "rounded-md",
+        )}
+        style={{ height: CAPTION_HEIGHT }}
+      >
         {/* Long names wrap to two smaller lines instead of being cut off. */}
         <div
           className={cn(
@@ -431,8 +446,8 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
   );
 }
 
-/** Middle of a side-by-side couple's line: shows the rings, and their
- *  children's line leaves from here. */
+/** Middle of a side-by-side couple's joined caption plates: shows the rings,
+ *  and their children's line leaves from here. */
 function UnionNode() {
   return (
     <div style={{ width: 1, height: 1 }}>
@@ -445,4 +460,53 @@ function UnionNode() {
       <Handle type="source" position={Position.Bottom} className="!opacity-0" />
     </div>
   );
+}
+
+/** Invisible bend on a wrapped tier's trunk. */
+function JunctionNode() {
+  return (
+    <div style={{ width: 1, height: 1 }}>
+      <Handle type="target" position={Position.Top} className="!opacity-0" />
+      <Handle type="source" position={Position.Bottom} className="!opacity-0" />
+    </div>
+  );
+}
+
+/** Parent/trunk lines turn on the bus halfway between the two rows. */
+function TreeEdge({ sourceX, sourceY, targetX, targetY, data }: EdgeProps) {
+  const busY = (data as { busY?: number } | undefined)?.busY;
+  const dx = targetX - sourceX;
+  let path: string;
+  if (
+    busY === undefined ||
+    targetY - sourceY <= 2 ||
+    Math.abs(dx) < 0.5
+  ) {
+    path = `M ${sourceX} ${sourceY} L ${targetX} ${targetY}`;
+  } else {
+    const dir = dx > 0 ? 1 : -1;
+    const onBus = Math.abs(sourceY - busY) <= 2;
+    const r = Math.min(
+      6,
+      Math.abs(dx) / 2,
+      onBus ? Math.abs(targetY - busY) : Math.abs(busY - sourceY),
+      Math.abs(targetY - busY),
+    );
+    if (onBus) {
+      path =
+        `M ${sourceX} ${sourceY} L ${targetX - dir * r} ${sourceY} ` +
+        `Q ${targetX} ${sourceY} ${targetX} ${sourceY + (targetY > sourceY ? r : -r)} ` +
+        `L ${targetX} ${targetY}`;
+    } else {
+      const toBus = busY > sourceY ? 1 : -1;
+      const toTarget = targetY > busY ? 1 : -1;
+      path =
+        `M ${sourceX} ${sourceY} L ${sourceX} ${busY - toBus * r} ` +
+        `Q ${sourceX} ${busY} ${sourceX + dir * r} ${busY} ` +
+        `L ${targetX - dir * r} ${busY} ` +
+        `Q ${targetX} ${busY} ${targetX} ${busY + toTarget * r} ` +
+        `L ${targetX} ${targetY}`;
+    }
+  }
+  return <BaseEdge path={path} />;
 }

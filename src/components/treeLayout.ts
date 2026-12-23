@@ -6,10 +6,12 @@ import type { Edge, Node } from "reactflow";
 // A portrait card: an oval photo frame with a name/year plate under it.
 export const NODE_WIDTH = 132;
 export const NODE_HEIGHT = 216;
+export const CAPTION_HEIGHT = 54;
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
-const COUPLE_GAP = 72; // between side-by-side partners, air around the rings
+// Partners' cards touch; their caption plates join and the rings sit on the seam.
+const COUPLE_GAP = 0;
 // Registers this deep or shallower open fully; deeper ones open on this
 // many generations until the viewer reveals more, one at a time.
 const SHOW_ALL_UP_TO = 2;
@@ -34,7 +36,13 @@ export type PersonNodeData = {
   focused: boolean;
   // Descendants hidden below the generations shown, on the card their line leaves.
   hidden?: number;
+  // Side the riding partner sits on, so the pair's caption plates join up.
+  partner?: "left" | "right";
 };
+
+// Where child lines bend: halfway between the parent cards and the child row.
+const gapBusY = (parentY: number, childY: number) =>
+  (parentY + NODE_HEIGHT + childY) / 2;
 
 export function buildLayout(
   all: Person[],
@@ -200,9 +208,19 @@ export function buildLayout(
   const extraNodes: Node[] = [];
   const extraEdges: Edge[] = [];
   const wrappedChildren = new Set<string>();
-  const point = (id: string, x: number, y: number): Node => ({
+  const unionPoint = (id: string, x: number, y: number): Node => ({
     id,
     type: "union",
+    position: { x, y },
+    data: {},
+    selectable: false,
+    focusable: false,
+    zIndex: 1,
+  });
+  // Rail waypoints carry handles only — no ring image.
+  const junction = (id: string, x: number, y: number): Node => ({
+    id,
+    type: "junction",
     position: { x, y },
     data: {},
     selectable: false,
@@ -354,12 +372,13 @@ export function buildLayout(
             }
           } else {
             const rail = `r:${lead._id}:${Math.round(cy)}`;
-            extraNodes.push(point(rail, trunkX, cy - LEVEL_GAP / 2));
+            const railY = cy - LEVEL_GAP / 2;
+            extraNodes.push(junction(rail, trunkX, railY));
             extraEdges.push({
               id: prevRail ? `s:${lead._id}:${rail}` : `s:${lead._id}`,
               source: prevRail || exit,
               target: rail,
-              type: prevRail ? "straight" : "smoothstep",
+              type: "straight",
             });
             prevRail = rail;
             let cx = trunkX - TRUNK_GAP - rowW(leftSlots);
@@ -369,7 +388,8 @@ export function buildLayout(
                 id: `b:${lead._id}:${c._id}`,
                 source: rail,
                 target: c._id,
-                type: "smoothstep",
+                type: "tree",
+                data: { busY: railY },
               });
               place(c, cx, cy);
               cx += info.get(c._id)!.w + GAP;
@@ -381,7 +401,8 @@ export function buildLayout(
                 id: `b:${lead._id}:${c._id}`,
                 source: rail,
                 target: c._id,
-                type: "smoothstep",
+                type: "tree",
+                data: { busY: railY },
               });
               place(c, cx, cy);
               cx += info.get(c._id)!.w + GAP;
@@ -430,17 +451,21 @@ export function buildLayout(
         person: p,
         focused: p._id === focusId,
         hidden: lead === p && folded(lead) ? hidden(lead) : 0,
+        partner: riderOf(p) ? "right" : rides(p) ? "left" : undefined,
       } satisfies PersonNodeData,
     };
   });
 
-  // Line between partners left to right; a couple's union point at the middle
-  // shows the rings and carries the line down to their children. Partners
-  // apart without a union point (e.g. married cousins) get a ⚭ label instead.
+  // Line between partners left to right; a couple's union point on the seam of
+  // their caption plates shows the rings and carries the line to their
+  // children. Partners apart without a union point (e.g. married cousins) get
+  // a ⚭ label instead; touching couples need no line between them.
   const edges: Edge[] = [];
   for (const [a, b] of partnerOf) {
     if (a > b || !pos.has(a) || !pos.has(b)) continue;
     const [l, r] = pos.get(a)!.x <= pos.get(b)!.x ? [a, b] : [b, a];
+    const united =
+      riderOf(byId.get(l)!)?._id === r || riderOf(byId.get(r)!)?._id === l;
     edges.push({
       id: `m:${l}:${r}`,
       source: l,
@@ -448,10 +473,8 @@ export function buildLayout(
       sourceHandle: "r",
       targetHandle: "l",
       type: "straight",
-      label:
-        riderOf(byId.get(l)!)?._id === r || riderOf(byId.get(r)!)?._id === l
-          ? undefined
-          : "⚭",
+      label: united ? undefined : "⚭",
+      hidden: united,
     });
   }
   for (const p of shown) {
@@ -459,10 +482,10 @@ export function buildLayout(
     if (!rider) continue;
     const { x, y } = pos.get(p._id)!;
     nodes.push(
-      point(
+      unionPoint(
         unionId(p._id, rider._id),
         x + NODE_WIDTH + COUPLE_GAP / 2,
-        y + NODE_HEIGHT / 2,
+        y + NODE_HEIGHT - CAPTION_HEIGHT / 2,
       ),
     );
   }
@@ -471,7 +494,10 @@ export function buildLayout(
       id: `c:${id}:${p._id}`,
       source: id,
       target: p._id,
-      type: "smoothstep",
+      type: "tree",
+      data: {
+        busY: gapBusY(pos.get(id)!.y, pos.get(p._id)!.y),
+      },
     });
   for (const p of shown) {
     const a = attach(p);
@@ -489,7 +515,10 @@ export function buildLayout(
       id: `c:${p._id}`,
       source,
       target: p._id,
-      type: "smoothstep",
+      type: "tree",
+      data: {
+        busY: gapBusY(pos.get(a._id)!.y, pos.get(p._id)!.y),
+      },
     });
     // shortcut: a second parent outside the attached couple (e.g. cousins who
     // married) gets a direct line that may cross other families.

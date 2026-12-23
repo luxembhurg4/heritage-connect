@@ -1,6 +1,6 @@
 // Self-check for the tree layout. Run: npm test
 import assert from "node:assert/strict";
-import { buildLayout, NODE_HEIGHT, NODE_WIDTH, type Person } from "../src/components/treeLayout.ts";
+import { buildLayout, CAPTION_HEIGHT, NODE_HEIGHT, NODE_WIDTH, type Person } from "../src/components/treeLayout.ts";
 
 const layout = (
   people: Person[],
@@ -37,17 +37,33 @@ const people: Person[] = [
   // Child recorded only through the married-in mother still lands below her.
   { _id: "granddaughter", name: "Granddaughter", motherId: "wife" },
 ];
-const { at, edges, lines } = layout(people, { generations: 3 });
+const { at, node, edges, lines } = layout(people, { generations: 3 });
 assert.equal(at("founder").y, 0);
 assert.equal(at("wife").y, at("son").y, "couples sit side by side");
-assert.ok(at("wife").x - at("son").x > NODE_WIDTH && at("wife").x - at("son").x < NODE_WIDTH * 2, "...with room for the rings between");
+assert.equal(at("wife").x - at("son").x, NODE_WIDTH, "...touching, no gap between their cards");
+assert.equal(node("son")!.data.partner, "right", "left partner's plate joins on the right");
+assert.equal(node("wife")!.data.partner, "left", "right partner's plate joins on the left");
+const spouseEdge = edges.find((e) => e.id.startsWith("m:"))!;
+assert.equal(spouseEdge.label, undefined, "the ring replaces a ⚭ label");
+assert.equal(spouseEdge.hidden, true, "touching partners need no line between them");
 assert.ok(at("grandson").y >= at("son").y + NODE_HEIGHT, "children start below the couple");
 assert.equal(at("granddaughter").y, at("grandson").y);
-assert.equal(edges.filter((e) => e.id.startsWith("m:")).length, 1, "couple line shows rings on the union point");
-assert.equal(edges.find((e) => e.id.startsWith("m:"))!.label, undefined, "...not a ⚭ label");
 assert.equal(at("grandson").x + at("granddaughter").x, at("son").x + at("wife").x, "children centred under the couple's union point");
-assert.ok(lines.some((e) => e.source.startsWith("u:") && e.target === "grandson"), "a child of both partners leaves from the union point");
+const union = node(`u:${["son", "wife"].sort().join(":")}`)!;
+assert.equal(union.position.x, at("son").x + NODE_WIDTH, "ring centred on the plate seam");
+assert.equal(union.position.y, at("son").y + NODE_HEIGHT - CAPTION_HEIGHT / 2, "...at the middle of the caption row");
+const unionEdges = lines.filter((e) => e.source.startsWith("u:"));
+assert.ok(unionEdges.some((e) => e.target === "grandson"), "a child of both partners leaves from the union point");
 assert.ok(lines.some((e) => e.source === "wife" && e.target === "granddaughter"), "a child recorded under one partner leaves from that card");
+for (const e of unionEdges) {
+  assert.equal(e.type, "tree", "child lines use the bus router");
+  const child = at(e.target)!;
+  assert.equal(
+    (e.data as { busY: number }).busY,
+    (at("son").y + NODE_HEIGHT + child.y) / 2,
+    "the line turns halfway between parent and child",
+  );
+}
 
 // Founders stay side by side; unmarried, childless siblings share one box;
 // a married one gets a column of their own.
@@ -201,6 +217,21 @@ assert.ok(
   xs.some((x) => x + NODE_WIDTH < root.position.x) &&
     xs.some((x) => x > root.position.x + NODE_WIDTH),
   "branches fan out on both sides of the trunk",
+);
+const rails = wrappedOut.nodes.filter((n) => n.id.startsWith("r:"));
+assert.ok(rails.length > 0, "wrapped tiers have trunk waypoints");
+assert.ok(rails.every((n) => n.type === "junction"), "trunk waypoints never render rings");
+const tierChildEdges = wrappedOut.edges.filter((e) => e.id.startsWith("b:"));
+assert.ok(tierChildEdges.length > 0, "tier children hang off the trunk");
+assert.ok(
+  tierChildEdges.every((e) => {
+    const rail = wrappedOut.nodes.find((n) => n.id === e.source)!;
+    return (
+      e.type === "tree" &&
+      Math.abs((e.data as { busY: number }).busY - rail.position.y) < 1
+    );
+  }),
+  "tier branches leave the trunk waypoint and turn down to the child",
 );
 
 // Childless siblings are their own columns (not one tall box) and wrap.
