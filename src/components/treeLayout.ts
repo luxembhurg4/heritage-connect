@@ -7,11 +7,11 @@ import type { Edge, Node } from "reactflow";
 export const NODE_WIDTH = 132;
 export const NODE_HEIGHT = 216;
 export const CAPTION_HEIGHT = 54;
-// The main root couple (the viewed tree's founders) gets portraits at 75% of
-// the normal oval (93×117); each name block matches its portrait's width and
-// the pair's plates still join under the seam.
-export const BIG_WIDTH = 93;
-export const BIG_HEIGHT = 177; // 117 portrait + 6 gap + 54 caption
+// The main root couple (the viewed tree's founders) gets portraits 75% bigger
+// than the normal oval (217×273); each name block matches its portrait's width
+// and the pair's plates still join under the seam.
+export const BIG_WIDTH = 217;
+export const BIG_HEIGHT = 333; // 273 portrait + 6 gap + 54 caption
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
@@ -43,7 +43,7 @@ export type PersonNodeData = {
   hidden?: number;
   // Side the riding partner sits on, so the pair's caption plates join up.
   partner?: "left" | "right";
-  // Main root couple: 75%-size portrait with a matching-width name block.
+  // Main root couple: 75%-bigger portrait with a matching-width name block.
   large?: boolean;
 };
 

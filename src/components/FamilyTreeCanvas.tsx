@@ -359,8 +359,8 @@ const stepClass =
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
   const { person, focused, hidden, partner, large } = data;
-  const frameW = large ? 93 : 124;
-  const frameH = large ? 117 : 156;
+  const frameW = large ? 217 : 124;
+  const frameH = large ? 273 : 156;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -412,7 +412,7 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           <span
             className={cn(
               "flex size-full items-center justify-center rounded-full bg-secondary font-serif font-bold",
-              large ? "text-[27px]" : "text-4xl",
+              large ? "text-[63px]" : "text-4xl",
               person.sex === "female"
                 ? "text-accent-foreground"
                 : "text-primary",
