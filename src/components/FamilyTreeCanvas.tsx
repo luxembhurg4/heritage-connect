@@ -381,18 +381,18 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         position={Position.Right}
         className="!opacity-0"
       />
-      <div className="relative shrink-0" style={{ width: NODE_WIDTH, height: NODE_WIDTH }}>
+      <div className="relative h-[156px] w-[124px] shrink-0">
         {person.imageUrl ? (
           <img
             src={person.imageUrl}
             alt=""
             draggable={false}
-            className="size-full rounded-lg object-cover"
+            className="size-full rounded-full object-cover"
           />
         ) : (
           <span
             className={cn(
-              "flex size-full items-center justify-center rounded-lg bg-secondary font-serif text-4xl font-bold",
+              "flex size-full items-center justify-center rounded-full bg-secondary font-serif text-4xl font-bold",
               person.sex === "female"
                 ? "text-accent-foreground"
                 : "text-primary",
@@ -403,28 +403,26 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           </span>
         )}
         {!!hidden && (
-          <span className="absolute bottom-1 right-1 rounded-full border border-border bg-card px-1.5 text-[10px] leading-4 text-muted-foreground shadow-sm">
+          <span className="absolute bottom-1 right-0 rounded-full border border-border bg-card px-1.5 text-[10px] leading-4 text-muted-foreground shadow-sm">
             +{hidden}
             <span className="sr-only"> more below</span>
           </span>
         )}
       </div>
-      <div className="mt-1.5 flex w-full flex-col items-center">
+      <div className="mt-1.5 flex h-[54px] w-full flex-col items-center justify-center rounded-md border border-border/70 bg-card px-1.5 shadow-sm">
         {/* Long names wrap to two smaller lines instead of being cut off. */}
-        <div className="flex h-[34px] items-center justify-center px-0.5">
-          <div
-            className={cn(
-              "line-clamp-2 text-center font-serif font-semibold",
-              person.name.length > 18
-                ? "text-[12px] leading-[1.15]"
-                : "text-[13px] leading-snug",
-            )}
-          >
-            {person.name}
-          </div>
+        <div
+          className={cn(
+            "line-clamp-2 text-center font-serif font-semibold",
+            person.name.length > 18
+              ? "text-[12px] leading-[1.15]"
+              : "text-[13px] leading-[1.15]",
+          )}
+        >
+          {person.name}
         </div>
         {years && (
-          <div className="max-w-full truncate text-[11px] italic leading-tight text-muted-foreground">
+          <div className="max-w-full truncate text-[11px] italic leading-[1.2] text-muted-foreground">
             {years}
           </div>
         )}

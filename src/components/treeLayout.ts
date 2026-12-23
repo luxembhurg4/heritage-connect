@@ -3,13 +3,13 @@ import type { Edge, Node } from "reactflow";
 // Pure layout for FamilyTreeCanvas — kept React-free so
 // scripts/check-tree-layout.ts can run it under plain node.
 
-// A portrait card: a square photo frame with name and years under it.
+// A portrait card: an oval photo frame with a name/year plate under it.
 export const NODE_WIDTH = 132;
-export const NODE_HEIGHT = 188;
+export const NODE_HEIGHT = 216;
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
-const COUPLE_GAP = 44; // between side-by-side partners, room for the rings
+const COUPLE_GAP = 72; // between side-by-side partners, air around the rings
 // Registers this deep or shallower open fully; deeper ones open on this
 // many generations until the viewer reveals more, one at a time.
 const SHOW_ALL_UP_TO = 2;
