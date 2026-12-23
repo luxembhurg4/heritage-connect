@@ -18,6 +18,8 @@ import ring from "@/assets/couple-ring.png";
 import { cn } from "@/lib/utils";
 import { TreeExport } from "./TreeExport";
 import {
+  BIG_HEIGHT,
+  BIG_WIDTH,
   buildLayout,
   CAPTION_HEIGHT,
   NODE_HEIGHT,
@@ -31,6 +33,13 @@ import {
 
 const nodeTypes = { person: PersonNode, union: UnionNode, junction: JunctionNode };
 const edgeTypes = { tree: TreeEdge };
+
+const cardSize = (node?: { data?: unknown }) => {
+  const large = (node?.data as PersonNodeData | undefined)?.large;
+  return large
+    ? { w: BIG_WIDTH, h: BIG_HEIGHT }
+    : { w: NODE_WIDTH, h: NODE_HEIGHT };
+};
 
 interface FamilyTreeCanvasProps {
   people: Person[];
@@ -125,9 +134,10 @@ export default function FamilyTreeCanvas({
   const centre = (id: string) => {
     const node = flow?.getNode(id);
     if (!flow || !node) return;
+    const { w, h } = cardSize(node);
     flow.setCenter(
-      node.position.x + NODE_WIDTH / 2,
-      node.position.y + NODE_HEIGHT / 2,
+      node.position.x + w / 2,
+      node.position.y + h / 2,
       { zoom: Math.max(flow.getZoom(), 0.8), duration: 400 },
     );
   };
@@ -135,15 +145,17 @@ export default function FamilyTreeCanvas({
     if (!flow || !focusId || centredOn.current === focusId) return;
     centredOn.current = focusId;
     const node = flow.getNode(focusId);
-    if (node)
+    if (node) {
+      const { w, h } = cardSize(node);
       flow.setCenter(
-        node.position.x + NODE_WIDTH / 2,
-        node.position.y + NODE_HEIGHT / 2,
+        node.position.x + w / 2,
+        node.position.y + h / 2,
         {
           zoom: Math.max(flow.getZoom(), 0.8),
           duration: 400,
         },
       );
+    }
   }, [flow, focusId]);
   const pick = (id: string) => {
     if (!localIds.has(id)) return; // foreign spouses aren't in this register
@@ -346,7 +358,9 @@ const stepClass =
 /* ── node ─────────────────────────────────────────────────────── */
 
 function PersonNode({ data }: NodeProps<PersonNodeData>) {
-  const { person, focused, hidden, partner } = data;
+  const { person, focused, hidden, partner, large } = data;
+  const frameW = large ? 248 : 124;
+  const frameH = large ? 312 : 156;
 
   let years = "";
   if (person.birthYear && person.deathYear) {
@@ -365,7 +379,7 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
           ? "ring-2 ring-primary ring-offset-4 ring-offset-background group-data-[plain=true]/tree:ring-0 group-data-[plain=true]/tree:ring-offset-0"
           : "",
       )}
-      style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
+      style={{ width: large ? BIG_WIDTH : NODE_WIDTH, height: large ? BIG_HEIGHT : NODE_HEIGHT }}
       title={person.name}
     >
       {/* Edges need handles. Unnamed ones carry parent→child lines; l/r carry ⚭.
@@ -386,7 +400,7 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         position={Position.Right}
         className="!opacity-0"
       />
-      <div className="relative h-[156px] w-[124px] shrink-0">
+      <div className="relative shrink-0" style={{ width: frameW, height: frameH }}>
         {person.imageUrl ? (
           <img
             src={person.imageUrl}
@@ -397,7 +411,8 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
         ) : (
           <span
             className={cn(
-              "flex size-full items-center justify-center rounded-full bg-secondary font-serif text-4xl font-bold",
+              "flex size-full items-center justify-center rounded-full bg-secondary font-serif font-bold",
+              large ? "text-7xl" : "text-4xl",
               person.sex === "female"
                 ? "text-accent-foreground"
                 : "text-primary",
@@ -422,8 +437,14 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
             : partner === "left"
               ? "rounded-r-md pl-3"
               : "rounded-md",
+          large &&
+            (partner === "right"
+              ? "self-end"
+              : partner === "left"
+                ? "self-start"
+                : ""),
         )}
-        style={{ height: CAPTION_HEIGHT }}
+        style={{ height: CAPTION_HEIGHT, width: large ? NODE_WIDTH : undefined }}
       >
         {/* Long names wrap to two smaller lines instead of being cut off. */}
         <div

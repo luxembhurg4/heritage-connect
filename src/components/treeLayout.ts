@@ -7,6 +7,10 @@ import type { Edge, Node } from "reactflow";
 export const NODE_WIDTH = 132;
 export const NODE_HEIGHT = 216;
 export const CAPTION_HEIGHT = 54;
+// The main root couple (the viewed tree's founders) gets twice-size portrait
+// ovals; their normal caption plates still join under the seam.
+export const BIG_WIDTH = 256;
+export const BIG_HEIGHT = 372;
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
@@ -38,11 +42,13 @@ export type PersonNodeData = {
   hidden?: number;
   // Side the riding partner sits on, so the pair's caption plates join up.
   partner?: "left" | "right";
+  // Main root couple: twice-size portrait ovals.
+  large?: boolean;
 };
 
 // Where child lines bend: halfway between the parent cards and the child row.
-const gapBusY = (parentY: number, childY: number) =>
-  (parentY + NODE_HEIGHT + childY) / 2;
+const gapBusY = (parentY: number, parentHeight: number, childY: number) =>
+  (parentY + parentHeight + childY) / 2;
 
 export function buildLayout(
   all: Person[],
@@ -203,6 +209,15 @@ export function buildLayout(
   const childrenOf = (lead: Person): Person[] =>
     folded(lead) ? [] : [...(under.get(lead._id) ?? [])].sort(byAge);
 
+  roots.sort(byAge);
+  // The viewed tree's main couple: the eldest root unit that is a couple.
+  const mainLead = roots.find((r) => riderOf(r));
+  const mainRider = mainLead && riderOf(mainLead);
+  const large = (p: Person) =>
+    !!mainLead && (p._id === mainLead._id || p._id === mainRider?._id);
+  const cardW = (p: Person) => (large(p) ? BIG_WIDTH : NODE_WIDTH);
+  const cardH = (p: Person) => (large(p) ? BIG_HEIGHT : NODE_HEIGHT);
+
   const width = new Map<string, number>();
   const pos = new Map<string, { x: number; y: number }>();
   const extraNodes: Node[] = [];
@@ -232,10 +247,12 @@ export function buildLayout(
     // go), then top-down placement. Children are centred under the point their
     // line leaves the unit: the union of a couple, or a single card's middle.
     // reach = unit's extent each side of it.
-    const reach = (lead: Person): [number, number] =>
-      !riderOf(lead)
-        ? [NODE_WIDTH / 2, NODE_WIDTH / 2]
-        : [NODE_WIDTH + COUPLE_GAP / 2, NODE_WIDTH + COUPLE_GAP / 2];
+    const reach = (lead: Person): [number, number] => {
+      const w = cardW(lead);
+      return !riderOf(lead)
+        ? [w / 2, w / 2]
+        : [w + COUPLE_GAP / 2, w + COUPLE_GAP / 2];
+    };
     const rowWidth = (ws: number[]) =>
       ws.length ? ws.reduce((s, w) => s + w, 0) + GAP * (ws.length - 1) : 0;
     const anchorAt = new Map<string, number>(); // line point, from the block's left
@@ -244,7 +261,7 @@ export function buildLayout(
       bandHeight.set(g, Math.max(bandHeight.get(g) ?? 0, h));
     const measure = (lead: Person): number => {
       const g = gen.get(lead._id)!;
-      grow(g, NODE_HEIGHT);
+      grow(g, cardH(lead));
       const row = childrenOf(lead);
       for (const c of row) measure(c);
       const half = rowWidth(row.map((c) => width.get(c._id)!)) / 2;
@@ -253,7 +270,7 @@ export function buildLayout(
       width.set(lead._id, Math.max(l, half) + Math.max(r, half));
       return width.get(lead._id)!;
     };
-    roots.sort(byAge).forEach(measure);
+    roots.forEach(measure);
     const bandTop = new Map<number, number>();
     let top = 0;
     for (const g of [...bandHeight.keys()].sort((a, b) => a - b)) {
@@ -266,10 +283,11 @@ export function buildLayout(
       const a = left + anchorAt.get(lead._id)!;
       const y = bandTop.get(g)!;
       const rider = riderOf(lead);
+      const w = cardW(lead);
       if (rider) {
-        pos.set(lead._id, { x: a - NODE_WIDTH - COUPLE_GAP / 2, y });
+        pos.set(lead._id, { x: a - w - COUPLE_GAP / 2, y });
         pos.set(rider._id, { x: a + COUPLE_GAP / 2, y });
-      } else pos.set(lead._id, { x: a - NODE_WIDTH / 2, y });
+      } else pos.set(lead._id, { x: a - w / 2, y });
       let cx = a - rowWidth(row.map((c) => width.get(c._id)!)) / 2;
       for (const c of row) {
         place(c, cx);
@@ -296,8 +314,10 @@ export function buildLayout(
         string,
         { tiers: [Person[], Person[]][]; w: number; h: number }
       >();
-      const span = (lead: Person) =>
-        !riderOf(lead) ? NODE_WIDTH : NODE_WIDTH * 2 + COUPLE_GAP;
+      const span = (lead: Person) => {
+        const w = cardW(lead);
+        return !riderOf(lead) ? w : w * 2 + COUPLE_GAP;
+      };
       const rowW = (row: Person[]) =>
         row.reduce((n, c, i) => n + info.get(c._id)!.w + (i ? GAP : 0), 0);
       const rowH = (row: Person[]) =>
@@ -333,7 +353,7 @@ export function buildLayout(
         for (const c of row) measure(c);
         const tiers = tiersOf(row);
         const wrapped = tiers.length > 1;
-        let h = NODE_HEIGHT;
+        let h = cardH(lead);
         let childW = 0;
         for (const [left, right] of tiers) {
           // Wrapped tiers reserve the same width on both sides of the trunk,
@@ -355,12 +375,13 @@ export function buildLayout(
         const wrapped = meta.tiers.length > 1;
         const trunkX = left + meta.w / 2;
         const rider = riderOf(lead);
+        const w = cardW(lead);
         if (rider) {
-          pos.set(lead._id, { x: trunkX - NODE_WIDTH - COUPLE_GAP / 2, y });
+          pos.set(lead._id, { x: trunkX - w - COUPLE_GAP / 2, y });
           pos.set(rider._id, { x: trunkX + COUPLE_GAP / 2, y });
-        } else pos.set(lead._id, { x: trunkX - NODE_WIDTH / 2, y });
+        } else pos.set(lead._id, { x: trunkX - w / 2, y });
         const exit = rider ? unionId(lead._id, rider._id) : lead._id;
-        let cy = y + NODE_HEIGHT + LEVEL_GAP;
+        let cy = y + cardH(lead) + LEVEL_GAP;
         let prevRail = "";
         for (const [leftSlots, rightSlots] of meta.tiers) {
           const chH = Math.max(rowH(leftSlots), rowH(rightSlots));
@@ -411,7 +432,6 @@ export function buildLayout(
           cy += LEVEL_GAP + chH;
         }
       };
-      roots.sort(byAge);
       let cursor = 0;
       for (const r of roots) {
         const m = measure(r);
@@ -422,11 +442,12 @@ export function buildLayout(
         maxX = -Infinity,
         minY = Infinity,
         maxY = -Infinity;
-      for (const p of pos.values()) {
+      for (const [id, p] of pos) {
+        const person = byId.get(id)!;
         minX = Math.min(minX, p.x);
-        maxX = Math.max(maxX, p.x + NODE_WIDTH);
+        maxX = Math.max(maxX, p.x + cardW(person));
         minY = Math.min(minY, p.y);
-        maxY = Math.max(maxY, p.y + NODE_HEIGHT);
+        maxY = Math.max(maxY, p.y + cardH(person));
       }
       const ratio = maxY > minY ? (maxX - minX) / (maxY - minY) : 99;
       return { ratio, wraps: extraNodes.length };
@@ -452,6 +473,7 @@ export function buildLayout(
         focused: p._id === focusId,
         hidden: lead === p && folded(lead) ? hidden(lead) : 0,
         partner: riderOf(p) ? "right" : rides(p) ? "left" : undefined,
+        large: large(p),
       } satisfies PersonNodeData,
     };
   });
@@ -484,8 +506,8 @@ export function buildLayout(
     nodes.push(
       unionPoint(
         unionId(p._id, rider._id),
-        x + NODE_WIDTH + COUPLE_GAP / 2,
-        y + NODE_HEIGHT - CAPTION_HEIGHT / 2,
+        x + cardW(p) + COUPLE_GAP / 2,
+        y + cardH(p) - CAPTION_HEIGHT / 2,
       ),
     );
   }
@@ -496,7 +518,11 @@ export function buildLayout(
       target: p._id,
       type: "tree",
       data: {
-        busY: gapBusY(pos.get(id)!.y, pos.get(p._id)!.y),
+        busY: gapBusY(
+          pos.get(id)!.y,
+          cardH(byId.get(id)!),
+          pos.get(p._id)!.y,
+        ),
       },
     });
   for (const p of shown) {
@@ -517,7 +543,11 @@ export function buildLayout(
       target: p._id,
       type: "tree",
       data: {
-        busY: gapBusY(pos.get(a._id)!.y, pos.get(p._id)!.y),
+        busY: gapBusY(
+          pos.get(a._id)!.y,
+          cardH(byId.get(a._id)!),
+          pos.get(p._id)!.y,
+        ),
       },
     });
     // shortcut: a second parent outside the attached couple (e.g. cousins who

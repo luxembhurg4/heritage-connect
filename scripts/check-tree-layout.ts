@@ -1,6 +1,14 @@
 // Self-check for the tree layout. Run: npm test
 import assert from "node:assert/strict";
-import { buildLayout, CAPTION_HEIGHT, NODE_HEIGHT, NODE_WIDTH, type Person } from "../src/components/treeLayout.ts";
+import {
+  BIG_HEIGHT,
+  BIG_WIDTH,
+  buildLayout,
+  CAPTION_HEIGHT,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  type Person,
+} from "../src/components/treeLayout.ts";
 
 const layout = (
   people: Person[],
@@ -10,14 +18,21 @@ const layout = (
   const node = (id: string) => out.nodes.find((n) => n.id === id);
   const at = (id: string) => node(id)!.position;
   const cards = out.nodes.filter((n) => n.type === "person");
+  const dims = (n: (typeof cards)[number]) =>
+    (n.data as { large?: boolean }).large
+      ? [BIG_WIDTH, BIG_HEIGHT]
+      : [NODE_WIDTH, NODE_HEIGHT];
   for (const a of cards)
     for (const b of cards)
-      if (a !== b)
+      if (a !== b) {
+        const [aw, ah] = dims(a);
+        const [bw, bh] = dims(b);
         assert.ok(
-          Math.abs(a.position.x - b.position.x) >= NODE_WIDTH ||
-            Math.abs(a.position.y - b.position.y) >= NODE_HEIGHT,
+          Math.abs(a.position.x - b.position.x) >= Math.max(aw, bw) ||
+            Math.abs(a.position.y - b.position.y) >= Math.max(ah, bh),
           `${a.id} overlaps ${b.id}`,
         );
+      }
   // Lines only arrive from above, one per child whose parent is shown.
   const lines = out.edges.filter((e) => !e.id.startsWith("m:")); // m: = between partners
   for (const p of people.filter((p) => [p.fatherId, p.motherId].some((id) => id && node(id)) && node(p._id))) {
@@ -78,10 +93,25 @@ const famPeople: Person[] = [
 ];
 const fam = layout(famPeople);
 assert.equal(fam.at("b").y, fam.at("a").y, "founders side by side");
-assert.ok(fam.at("b").x > fam.at("a").x);
+assert.equal(fam.at("b").x - fam.at("a").x, BIG_WIDTH, "main couple cards still touch at the seam");
+assert.equal(fam.node("a")!.data.large, true, "main couple portrait is enlarged");
+assert.equal(fam.node("b")!.data.large, true, "...both partners");
+assert.ok(!fam.node("m")!.data.large, "descendants keep normal portraits");
 const founderLine = fam.edges.filter((e) => e.id.startsWith("m:"));
 assert.equal(founderLine.length, 2, "each couple keeps its line");
-assert.ok(founderLine.every((e) => e.label === undefined), "couples show rings on their union points instead of a ⚭ label");
+assert.ok(founderLine.every((e) => e.label === undefined && e.hidden), "couples show rings on their union points instead of a ⚭ label");
+const famUnion = fam.nodes.find((n) => n.id.startsWith("u:a"))!;
+assert.equal(famUnion.position.x, fam.at("a").x + BIG_WIDTH, "ring stays on the joined plates' seam");
+assert.equal(famUnion.position.y, fam.at("a").y + BIG_HEIGHT - CAPTION_HEIGHT / 2, "...at the middle of the caption row");
+const firstChild = fam.lines.find((e) => e.target === "c1")!;
+assert.equal(
+  (firstChild.data as { busY: number }).busY,
+  (fam.at("a").y + BIG_HEIGHT + fam.at("c1").y) / 2,
+  "children's line still turns halfway between the tall parents and the children",
+);
+const wrappedFam = layout(famPeople, { wrap: true });
+assert.equal(wrappedFam.at("b").x - wrappedFam.at("a").x, BIG_WIDTH, "wrapped view keeps the main couple touching");
+assert.equal(wrappedFam.node("a")!.data.large, true, "...and enlarged");
 assert.ok(["c1", "c2", "c3"].every((id) => fam.at(id).y === fam.at("m").y), "children share one generation row");
 assert.ok(fam.at("c1").x < fam.at("c2").x && fam.at("c2").x < fam.at("c3").x, "siblings eldest to youngest");
 assert.ok(["c1", "c2", "c3"].every((id) => fam.lines.filter((e) => e.target === id).length === 1), "each sibling gets its own line");

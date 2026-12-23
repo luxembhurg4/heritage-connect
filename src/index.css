@@ -196,6 +196,11 @@
 .tree-canvas .react-flow__panel {
   transition: opacity 300ms;
 }
+/* Bolder tree lines: child branches, trunks and partner joins. */
+.tree-canvas .react-flow__edge-path {
+  stroke: var(--muted-foreground);
+  stroke-width: 2px;
+}
 .tree-canvas[data-idle="true"] .react-flow__panel:not(:focus-within) {
   opacity: 0;
   pointer-events: none;
