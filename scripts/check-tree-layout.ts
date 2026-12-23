@@ -1,6 +1,7 @@
 // Self-check for the tree layout. Run: npm test
 import assert from "node:assert/strict";
 import {
+  BIG_CAPTION_HEIGHT,
   BIG_HEIGHT,
   BIG_WIDTH,
   buildLayout,
@@ -104,7 +105,7 @@ assert.equal(founderLine.length, 2, "each couple keeps its line");
 assert.ok(founderLine.every((e) => e.label === undefined && e.hidden), "couples show rings on their union points instead of a ⚭ label");
 const famUnion = fam.nodes.find((n) => n.id.startsWith("u:a"))!;
 assert.equal(famUnion.position.x, fam.at("a").x + BIG_WIDTH, "ring stays on the joined plates' seam");
-assert.equal(famUnion.position.y, fam.at("a").y + BIG_HEIGHT - CAPTION_HEIGHT / 2, "...at the middle of the caption row");
+assert.equal(famUnion.position.y, fam.at("a").y + BIG_HEIGHT - BIG_CAPTION_HEIGHT / 2, "...at the middle of the caption row");
 const firstChild = fam.lines.find((e) => e.target === "c1")!;
 assert.equal(
   (firstChild.data as { busY: number }).busY,

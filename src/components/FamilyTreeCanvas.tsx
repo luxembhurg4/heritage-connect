@@ -18,6 +18,7 @@ import ring from "@/assets/couple-ring.png";
 import { cn } from "@/lib/utils";
 import { TreeExport } from "./TreeExport";
 import {
+  BIG_CAPTION_HEIGHT,
   BIG_HEIGHT,
   BIG_WIDTH,
   buildLayout,
@@ -438,21 +439,30 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
               ? "rounded-r-md pl-3"
               : "rounded-md",
         )}
-        style={{ height: CAPTION_HEIGHT }}
+        style={{ height: large ? BIG_CAPTION_HEIGHT : CAPTION_HEIGHT }}
       >
         {/* Long names wrap to two smaller lines instead of being cut off. */}
         <div
           className={cn(
-            "line-clamp-2 text-center font-serif font-semibold",
-            person.name.length > 18
-              ? "text-[12px] leading-[1.15]"
-              : "text-[13px] leading-[1.15]",
+            "line-clamp-2 text-center font-serif font-semibold leading-[1.15]",
+            large
+              ? person.name.length > 18
+                ? "text-[21px]"
+                : "text-[22.75px]"
+              : person.name.length > 18
+                ? "text-[12px]"
+                : "text-[13px]",
           )}
         >
           {person.name}
         </div>
         {years && (
-          <div className="max-w-full truncate text-[11px] italic leading-[1.2] text-muted-foreground">
+          <div
+            className={cn(
+              "max-w-full truncate italic leading-[1.2] text-muted-foreground",
+              large ? "text-[19.25px]" : "text-[11px]",
+            )}
+          >
             {years}
           </div>
         )}

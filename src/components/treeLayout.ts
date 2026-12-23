@@ -8,10 +8,11 @@ export const NODE_WIDTH = 132;
 export const NODE_HEIGHT = 216;
 export const CAPTION_HEIGHT = 54;
 // The main root couple (the viewed tree's founders) gets portraits 75% bigger
-// than the normal oval (217×273); each name block matches its portrait's width
-// and the pair's plates still join under the seam.
+// than the normal oval (217×273) and matching 75%-bigger caption type; each
+// name block matches its portrait's width and the pair joins under the seam.
 export const BIG_WIDTH = 217;
-export const BIG_HEIGHT = 333; // 273 portrait + 6 gap + 54 caption
+export const BIG_CAPTION_HEIGHT = 95; // 54 × 1.75
+export const BIG_HEIGHT = 374; // 273 portrait + 6 gap + 95 caption
 const LEVEL_GAP = 90; // between generation bands
 const GAP = 32; // between cards and columns in a row
 const GROUP_GAP = 60; // extra space between unrelated trees
@@ -218,6 +219,8 @@ export function buildLayout(
     !!mainLead && (p._id === mainLead._id || p._id === mainRider?._id);
   const cardW = (p: Person) => (large(p) ? BIG_WIDTH : NODE_WIDTH);
   const cardH = (p: Person) => (large(p) ? BIG_HEIGHT : NODE_HEIGHT);
+  const captionH = (p: Person) =>
+    large(p) ? BIG_CAPTION_HEIGHT : CAPTION_HEIGHT;
 
   const width = new Map<string, number>();
   const pos = new Map<string, { x: number; y: number }>();
@@ -534,7 +537,7 @@ export function buildLayout(
       unionPoint(
         unionId(p._id, rider._id),
         x + cardW(p) + COUPLE_GAP / 2,
-        y + cardH(p) - CAPTION_HEIGHT / 2,
+        y + cardH(p) - captionH(p) / 2,
       ),
     );
   }
