@@ -15,6 +15,7 @@ import ReactFlow, {
 } from "reactflow";
 import "reactflow/dist/style.css";
 import ring from "@/assets/couple-ring.png";
+import { firstName } from "@/lib/name";
 import { cn } from "@/lib/utils";
 import { TreeExport } from "./TreeExport";
 import {
@@ -517,9 +518,7 @@ export default function FamilyTreeCanvas({
                   <RelationRow label="Partner" names={relations.partnerNames} />
                   <RelationRow
                     label="Children"
-                    names={relations.children.map(
-                      (n) => n.trim().split(/\s+/)[0] ?? n,
-                    )}
+                    names={relations.children.map(firstName)}
                     numbered
                   />
                 </dl>

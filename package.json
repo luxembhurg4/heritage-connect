@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types scripts/check-tree-layout.ts && node --experimental-strip-types scripts/check-kinship.ts"
+    "test": "node --experimental-strip-types scripts/check-tree-layout.ts && node --experimental-strip-types scripts/check-kinship.ts && node --experimental-strip-types scripts/check-names.ts"
   },
   "dependencies": {
     "@convex-dev/auth": "^0.0.90",
