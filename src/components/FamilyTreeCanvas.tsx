@@ -51,6 +51,39 @@ const lifeYears = (person: Person) => {
   return "";
 };
 
+const relationsOf = (person: Person, byId: Map<string, Person>) => {
+  const parentNames = [person.fatherId, person.motherId]
+    .map((id) => (id ? byId.get(id) : undefined))
+    .filter((p): p is Person => !!p)
+    .map((p) => p.name);
+  const partner =
+    (person.partnerId ? byId.get(person.partnerId) : undefined) ??
+    [...byId.values()].find((p) => p.partnerId === person._id);
+  const children = [...byId.values()]
+    .filter((p) => p.fatherId === person._id || p.motherId === person._id)
+    .sort((a, b) => (a.birthYear ?? 9999) - (b.birthYear ?? 9999))
+    .map((p) => p.name);
+  return {
+    parentNames,
+    partnerNames: partner ? [partner.name] : [],
+    children,
+  };
+};
+
+function RelationRow({ label, names }: { label: string; names: string[] }) {
+  if (names.length === 0) return null;
+  return (
+    <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-3">
+      <dt className="pt-0.5 font-sans text-[9px] font-semibold uppercase leading-none tracking-[0.16em] text-muted-foreground">
+        {label}
+      </dt>
+      <dd className="font-serif text-[13px] leading-snug text-foreground">
+        {names.join(label === "Children" ? ", " : " · ")}
+      </dd>
+    </div>
+  );
+}
+
 interface FamilyTreeCanvasProps {
   people: Person[];
   // This register and the ones joined to it (lineage.linked), once loaded.
@@ -100,6 +133,12 @@ export default function FamilyTreeCanvas({
         badges.set(p._id, `❦ ${register.get(byId.get(p._id)!.familyId) ?? ""}`);
     return { all: [...keep.values()], badges };
   }, [people, linked, localIds]);
+  const peopleById = useMemo(() => {
+    const map = new Map<string, Person>();
+    for (const p of linked?.people ?? []) map.set(p._id, p);
+    for (const p of people) map.set(p._id, p);
+    return map;
+  }, [people, linked]);
 
   // Unset = the layout picks a default from the register's depth. Clicking
   // a card reveals everything below that person; the stepper resets that.
@@ -178,20 +217,17 @@ export default function FamilyTreeCanvas({
   // so their branch stays open); it shows again once focus changes.
   const [plainFor, setPlainFor] = useState<string | null>(null);
 
-  // Read-only profile block opened by double-clicking a card. It floats beside
-  // the card at its centred destination and closes on X, Escape, or an outside click.
-  const [profile, setProfile] = useState<{
-    person: Person;
-    left: number;
-  } | null>(null);
+  // Read-only profile block opened by double-clicking a card. It floats over
+  // the centred card and closes on X, Escape, or an outside click.
+  const [profileId, setProfileId] = useState<string | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!profile) return;
+    if (!profileId) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!profileRef.current?.contains(event.target as Node)) setProfile(null);
+      if (!profileRef.current?.contains(event.target as Node)) setProfileId(null);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProfile(null);
+      if (event.key === "Escape") setProfileId(null);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -199,7 +235,7 @@ export default function FamilyTreeCanvas({
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [profile]);
+  }, [profileId]);
 
   // Controls fade after 5 s without activity in the tree, for a clean view.
   const [idle, setIdle] = useState(false);
@@ -259,6 +295,11 @@ export default function FamilyTreeCanvas({
     if (document.fullscreenElement) document.exitFullscreen();
     setExporting(true);
   };
+  const profile = profileId ? peopleById.get(profileId) : undefined;
+  const relations = profile ? relationsOf(profile, peopleById) : undefined;
+  const hasRelations = !!relations && Object.values(relations).some(
+    (names) => names.length > 0,
+  );
 
   return (
     <div
@@ -285,19 +326,7 @@ export default function FamilyTreeCanvas({
         }}
         onNodeDoubleClick={(_, node) => {
           centre(node.id);
-          const { w } = cardSize(node);
-          const width = wrapRef.current?.clientWidth ?? 0;
-          const zoom = Math.max(flow?.getZoom() ?? 1, 0.8);
-          const gap = 16;
-          const popupW = 240;
-          const right = width / 2 + (w * zoom) / 2 + gap;
-          setProfile({
-            person: (node.data as PersonNodeData).person,
-            left:
-              right + popupW <= width - 12
-                ? right
-                : Math.max(12, width / 2 - (w * zoom) / 2 - gap - popupW),
-          });
+          if (node.type === "person") setProfileId(node.id);
         }}
         onPaneClick={() => setPlainFor(focusId)}
         zoomOnDoubleClick={false}
@@ -388,52 +417,94 @@ export default function FamilyTreeCanvas({
           }
         />
       </ReactFlow>
-      {profile && (
-        <div
-          ref={profileRef}
-          role="dialog"
-          aria-label={`Profile: ${profile.person.name}`}
-          className="absolute top-1/2 z-30 max-h-[calc(100%-1.5rem)] w-60 -translate-y-1/2 overflow-y-auto rounded-sm border border-border bg-card p-4 pr-9 shadow-md"
-          style={{ left: profile.left }}
-        >
-          <button
-            type="button"
-            aria-label="Close profile"
-            onClick={() => setProfile(null)}
-            className="absolute right-2 top-2 rounded-sm p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+      {profile && relations && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-3">
+          <div
+            ref={profileRef}
+            role="dialog"
+            aria-label={`Profile: ${profile.name}`}
+            className="pointer-events-auto relative flex h-[480px] w-[360px] max-h-full max-w-full flex-col overflow-hidden rounded-md border border-border bg-card shadow-2xl"
           >
-            <X className="size-4" />
-          </button>
-          <div className="flex items-center gap-3">
-            <div className="relative size-14 shrink-0">
-              {profile.person.imageUrl ? (
-                <img
-                  src={profile.person.imageUrl}
-                  alt=""
-                  className="size-full rounded-full border border-border object-cover"
-                />
-              ) : (
-                <span
-                  className={cn(
-                    "flex size-full items-center justify-center rounded-full bg-secondary font-serif text-2xl font-bold",
-                    profile.person.sex === "female"
-                      ? "text-accent-foreground"
-                      : "text-primary",
-                  )}
-                  aria-hidden="true"
-                >
-                  {profile.person.name.trim().charAt(0).toUpperCase()}
-                </span>
+            <div className="relative h-[116px] shrink-0 overflow-hidden bg-primary">
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-br from-primary-foreground/10 via-transparent to-primary-foreground/10"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -right-16 -top-24 size-60 rounded-full border border-primary-foreground/15"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -right-6 -top-14 size-40 rounded-full border border-primary-foreground/10"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute -bottom-24 -left-14 size-60 rounded-full border border-primary-foreground/10"
+              />
+              <span className="absolute left-5 top-4 max-w-[220px] truncate font-sans text-[9px] font-semibold uppercase tracking-[0.18em] text-primary-foreground/75">
+                {name}
+              </span>
+              <span
+                aria-hidden="true"
+                className="absolute bottom-2.5 right-5 font-serif text-lg italic leading-none text-primary-foreground/60"
+              >
+                ❦
+              </span>
+            </div>
+            <button
+              type="button"
+              aria-label="Close profile"
+              onClick={() => setProfileId(null)}
+              className="absolute right-2.5 top-2.5 z-10 flex size-8 items-center justify-center rounded-full border border-border bg-card/90 text-foreground shadow-sm transition-colors hover:bg-card"
+            >
+              <X className="size-4" />
+            </button>
+            <div className="-mt-20 flex shrink-0 justify-center">
+              <div className="relative h-[164px] w-[130px] overflow-hidden rounded-full border-4 border-card bg-secondary shadow-lg">
+                {profile.imageUrl ? (
+                  <img
+                    src={profile.imageUrl}
+                    alt=""
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <span
+                    className={cn(
+                      "flex size-full items-center justify-center font-serif text-[64px] font-bold",
+                      profile.sex === "female"
+                        ? "text-accent-foreground"
+                        : "text-primary",
+                    )}
+                    aria-hidden="true"
+                  >
+                    {profile.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="mt-2 shrink-0 px-6 text-center">
+              <h2 className="line-clamp-2 font-serif text-[22px] font-semibold leading-[1.15] text-foreground">
+                {profile.name}
+              </h2>
+              {lifeYears(profile) && (
+                <p className="mt-0.5 text-sm italic text-muted-foreground">
+                  {lifeYears(profile)}
+                </p>
               )}
             </div>
-            <div className="min-w-0">
-              <div className="font-serif text-base font-semibold leading-tight">
-                {profile.person.name}
-              </div>
-              {lifeYears(profile.person) && (
-                <div className="mt-1 text-xs italic text-muted-foreground">
-                  {lifeYears(profile.person)}
-                </div>
+            <div className="mx-7 mt-3 shrink-0 border-t border-border" />
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-7 pb-4 pt-2.5">
+              {hasRelations ? (
+                <dl className="space-y-2.5">
+                  <RelationRow label="Parents" names={relations.parentNames} />
+                  <RelationRow label="Partner" names={relations.partnerNames} />
+                  <RelationRow label="Children" names={relations.children} />
+                </dl>
+              ) : (
+                <p className="pt-2 text-center text-xs italic text-muted-foreground">
+                  No recorded relations yet.
+                </p>
               )}
             </div>
           </div>
