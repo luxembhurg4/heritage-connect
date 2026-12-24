@@ -176,20 +176,19 @@ export default function FamilyTreeCanvas({
     setOpened(new Set());
     refit();
   };
-  // Clicking a card reveals everything below it; when that shows more
-  // people (e.g. a branch recorded in another register), fit them in.
+  // Folded cards (the ones with a +N badge) open their hidden branch when
+  // picked; clicking any other card only highlights it, so the layout stays put.
   const open = (id: string) => {
     const partnerId = (
       nodes.find((n) => n.id === id)?.data as PersonNodeData | undefined
     )?.person.partnerId;
-    if (
-      nodes.some(
-        (n) =>
-          (n.id === id || n.id === partnerId) &&
-          (n.data as PersonNodeData).hidden,
-      )
-    )
-      refit();
+    const isFolded = nodes.some(
+      (n) =>
+        (n.id === id || n.id === partnerId) &&
+        !!(n.data as PersonNodeData).hidden,
+    );
+    if (!isFolded) return;
+    refit();
     setOpened((s) => new Set(s).add(id));
   };
 
