@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Maximize2, Minimize2 } from "lucide-react";
+import { Download, Maximize2, Minimize2, X } from "lucide-react";
 import ReactFlow, {
   Background,
   BaseEdge,
@@ -40,6 +40,15 @@ const cardSize = (node?: { data?: unknown }) => {
   return large
     ? { w: BIG_WIDTH, h: BIG_HEIGHT }
     : { w: NODE_WIDTH, h: NODE_HEIGHT };
+};
+
+const lifeYears = (person: Person) => {
+  if (person.birthYear && person.deathYear) {
+    return `${person.birthYear} – ${person.deathYear}`;
+  }
+  if (person.birthYear) return `b. ${person.birthYear}`;
+  if (person.deathYear) return `d. ${person.deathYear}`;
+  return "";
 };
 
 interface FamilyTreeCanvasProps {
@@ -129,7 +138,8 @@ export default function FamilyTreeCanvas({
   };
 
   // fitView only runs on init. Picking a name in "Centre upon" centres on
-  // them; a click on a card only highlights (and reveals), a double click centres.
+  // them; a click on a card only highlights (and reveals), a double click centres
+  // and opens their profile block.
   const [flow, setFlow] = useState<ReactFlowInstance | null>(null);
   const centredOn = useRef(focusId);
   const centre = (id: string) => {
@@ -167,6 +177,29 @@ export default function FamilyTreeCanvas({
   // Clicking the background hides the highlight (the person stays picked,
   // so their branch stays open); it shows again once focus changes.
   const [plainFor, setPlainFor] = useState<string | null>(null);
+
+  // Read-only profile block opened by double-clicking a card. It floats beside
+  // the card at its centred destination and closes on X, Escape, or an outside click.
+  const [profile, setProfile] = useState<{
+    person: Person;
+    left: number;
+  } | null>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!profile) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!profileRef.current?.contains(event.target as Node)) setProfile(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfile(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profile]);
 
   // Controls fade after 5 s without activity in the tree, for a clean view.
   const [idle, setIdle] = useState(false);
@@ -230,7 +263,7 @@ export default function FamilyTreeCanvas({
   return (
     <div
       ref={wrapRef}
-      className="tree-canvas group/tree h-full w-full bg-white dark:bg-background"
+      className="tree-canvas group/tree relative h-full w-full bg-white dark:bg-background"
       data-idle={idle}
       // Exports copy the cards' live styles, so the highlight is hidden while saving.
       data-plain={exporting || (plainFor !== null && plainFor === focusId)}
@@ -250,7 +283,22 @@ export default function FamilyTreeCanvas({
           setPlainFor(null);
           open(node.id);
         }}
-        onNodeDoubleClick={(_, node) => centre(node.id)}
+        onNodeDoubleClick={(_, node) => {
+          centre(node.id);
+          const { w } = cardSize(node);
+          const width = wrapRef.current?.clientWidth ?? 0;
+          const zoom = Math.max(flow?.getZoom() ?? 1, 0.8);
+          const gap = 16;
+          const popupW = 240;
+          const right = width / 2 + (w * zoom) / 2 + gap;
+          setProfile({
+            person: (node.data as PersonNodeData).person,
+            left:
+              right + popupW <= width - 12
+                ? right
+                : Math.max(12, width / 2 - (w * zoom) / 2 - gap - popupW),
+          });
+        }}
         onPaneClick={() => setPlainFor(focusId)}
         zoomOnDoubleClick={false}
         fitView
@@ -340,6 +388,57 @@ export default function FamilyTreeCanvas({
           }
         />
       </ReactFlow>
+      {profile && (
+        <div
+          ref={profileRef}
+          role="dialog"
+          aria-label={`Profile: ${profile.person.name}`}
+          className="absolute top-1/2 z-30 max-h-[calc(100%-1.5rem)] w-60 -translate-y-1/2 overflow-y-auto rounded-sm border border-border bg-card p-4 pr-9 shadow-md"
+          style={{ left: profile.left }}
+        >
+          <button
+            type="button"
+            aria-label="Close profile"
+            onClick={() => setProfile(null)}
+            className="absolute right-2 top-2 rounded-sm p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" />
+          </button>
+          <div className="flex items-center gap-3">
+            <div className="relative size-14 shrink-0">
+              {profile.person.imageUrl ? (
+                <img
+                  src={profile.person.imageUrl}
+                  alt=""
+                  className="size-full rounded-full border border-border object-cover"
+                />
+              ) : (
+                <span
+                  className={cn(
+                    "flex size-full items-center justify-center rounded-full bg-secondary font-serif text-2xl font-bold",
+                    profile.person.sex === "female"
+                      ? "text-accent-foreground"
+                      : "text-primary",
+                  )}
+                  aria-hidden="true"
+                >
+                  {profile.person.name.trim().charAt(0).toUpperCase()}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="font-serif text-base font-semibold leading-tight">
+                {profile.person.name}
+              </div>
+              {lifeYears(profile.person) && (
+                <div className="mt-1 text-xs italic text-muted-foreground">
+                  {lifeYears(profile.person)}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
       <TreeExport
         open={exporting}
         onOpenChange={setExporting}
@@ -363,14 +462,7 @@ function PersonNode({ data }: NodeProps<PersonNodeData>) {
   const frameW = large ? 217 : 124;
   const frameH = large ? 273 : 156;
 
-  let years = "";
-  if (person.birthYear && person.deathYear) {
-    years = `${person.birthYear} – ${person.deathYear}`;
-  } else if (person.birthYear) {
-    years = `b. ${person.birthYear}`;
-  } else if (person.deathYear) {
-    years = `d. ${person.deathYear}`;
-  }
+  const years = lifeYears(person);
 
   return (
     <div
