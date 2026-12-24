@@ -70,7 +70,15 @@ const relationsOf = (person: Person, byId: Map<string, Person>) => {
   };
 };
 
-function RelationRow({ label, names }: { label: string; names: string[] }) {
+function RelationRow({
+  label,
+  names,
+  numbered,
+}: {
+  label: string;
+  names: string[];
+  numbered?: boolean;
+}) {
   if (names.length === 0) return null;
   return (
     <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-3">
@@ -78,7 +86,15 @@ function RelationRow({ label, names }: { label: string; names: string[] }) {
         {label}
       </dt>
       <dd className="font-serif text-[13px] leading-snug text-foreground">
-        {names.join(label === "Children" ? ", " : " · ")}
+        {numbered ? (
+          <ol className="list-decimal space-y-0.5 pl-4 marker:font-sans marker:text-[11px] marker:text-muted-foreground">
+            {names.map((name, i) => (
+              <li key={`${name}-${i}`}>{name}</li>
+            ))}
+          </ol>
+        ) : (
+          names.join(" · ")
+        )}
       </dd>
     </div>
   );
@@ -499,7 +515,13 @@ export default function FamilyTreeCanvas({
                 <dl className="space-y-2.5">
                   <RelationRow label="Parents" names={relations.parentNames} />
                   <RelationRow label="Partner" names={relations.partnerNames} />
-                  <RelationRow label="Children" names={relations.children} />
+                  <RelationRow
+                    label="Children"
+                    names={relations.children.map(
+                      (n) => n.trim().split(/\s+/)[0] ?? n,
+                    )}
+                    numbered
+                  />
                 </dl>
               ) : (
                 <p className="pt-2 text-center text-xs italic text-muted-foreground">
